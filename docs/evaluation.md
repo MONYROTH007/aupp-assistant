@@ -1,0 +1,204 @@
+# Evaluation
+
+## What is measured
+
+`backend/eval/questions.json` has 41 questions: 34 that the official AUPP
+sources answer, each with `expected_keywords` taken from the indexed AUPP
+pages, and 7 that the bot should refuse (`should_refuse: true`): general
+knowledge, coding, weather, a personal record ("What is my GPA?"), another
+university's fees, and a recipe.
+
+`python -m eval.run_eval` reports four numbers:
+
+| Metric | Meaning |
+|---|---|
+| Retrieval hit rate | For answerable questions: one of the top-5 retrieved chunks contains an expected keyword. Shows whether search finds the right text. |
+| Answer keyword match | For answerable questions: the answer from `POST /api/chat` contains an expected keyword. Shows whether the model uses what was found. |
+| Refusal accuracy | Over all questions: the bot refused exactly the questions it should refuse. |
+| Average latency | Time for `POST /api/chat` to return the whole answer. |
+
+The retriever is called directly by the script (with `backend/.env`), because
+`/api/chat` does not return chunk text and returns no sources when it refuses.
+That also gives each question's **closest-chunk distance**, which is what
+`RETRIEVAL_MAX_DISTANCE` is compared with.
+
+Keyword matching is a simple, automatic check: an answer can be right in
+other words (a miss here is not always a wrong answer), and the date
+question "When does the next semester start?" expects Spring 2027's start, so
+its keywords must be updated as the semesters move on.
+
+## How to run it
+
+From `backend/`, with the venv active and the API running:
+
+```bash
+python -m eval.run_eval                       # API at http://127.0.0.1:8001
+python -m eval.run_eval --api-url http://127.0.0.1:8000 --delay 4
+```
+
+It waits 4 seconds between questions (the chat limit is 20 per minute, and
+Gemini's free tier has its own per-minute limit), so a run takes about 4
+minutes. It prints a table and a summary and writes every row to
+`backend/eval/results/eval-<date>-<time>.csv`. The questions are saved as
+ordinary chats, so they appear in the admin analytics.
+
+**Restart the API before each run.** Every evaluation question starts a new
+conversation, so a second run on the same day would get the first run's
+answers from the answer cache (and tiny latencies) instead of new ones.
+Restarting empties the cache; `ANSWER_CACHE_SIZE=0` turns it off.
+
+## Results (11 December 2026, local development setup)
+
+Setup: embeddings `BAAI/bge-small-en-v1.5` (local), answers
+`gemini-3.5-flash-lite`, 114 documents / 1047 chunks, `RETRIEVAL_MAX_DISTANCE=0.40`.
+
+| Metric | Result |
+|---|---|
+| Retrieval hit rate | 31/34 (91%) |
+| Answer keyword match | 30/34 (88%) |
+| Refusal accuracy | 38/41 (93%) |
+| Average latency | 1.10 s (first question 9.3 s: the local model loads) |
+
+CSV: `backend/eval/results/eval-20261211-171421.csv`.
+
+### Re-run after the off-topic fix (14 December 2026)
+
+Same setup. Prompt rule 4 now gives a fixed reply ("I only answer questions
+about the American University of Phnom Penh (AUPP).") and an answer starting
+with it counts as a refusal even if a citation follows (see the weather row
+below).
+
+| Metric | Result |
+|---|---|
+| Retrieval hit rate | 31/34 (91%) |
+| Answer keyword match | 30/34 (88%) |
+| Refusal accuracy | 39/41 (95%), all 7 should-refuse questions refused |
+| Average latency | 0.83 s |
+
+CSV: `backend/eval/results/eval-20261214-134437.csv`. Before the run, the three
+off-topic questions that pass the threshold (weather, "my GPA", another
+university's tuition) were sent straight to Gemini three times each: all nine
+replies were refusals without sources. The four other misses below are unchanged.
+
+### Re-run after leaving out out-of-date degree lists (14 December 2026)
+
+Same setup, 113 documents / 1041 chunks. The out-of-date page "Bachelor of Arts
+Degree and Bachelor of Science Degrees" was removed, and three old degree-list
+paragraphs on the policies page are skipped (see the cybersecurity row below).
+
+| Metric | Result |
+|---|---|
+| Retrieval hit rate | 32/34 (94%) |
+| Answer keyword match | 32/34 (94%) |
+| Refusal accuracy | 40/41 (98%) |
+| Average latency | 0.89 s |
+
+CSV: `backend/eval/results/eval-20261214-140731.csv`. The cybersecurity
+question is now answered ("Yes, AUPP offers a Bachelor of Science in
+Cybersecurity"). "How many courses do bachelor's students take each semester?"
+also passed this time; the old pages' "15 units" paragraphs no longer compete
+with the tuition note, but one run is not enough to call it fixed. Two misses
+remain: the placement test and the campus address.
+
+### Re-run after the section-title change (14 December 2026)
+
+Web-page section titles now start with the page title instead of the page's
+`<h1>` (see the campus row below). 32 of the 106 web pages got new titles and
+were re-indexed; 113 documents / 1041 chunks.
+
+| Metric | Result |
+|---|---|
+| Retrieval hit rate | 31/34 (91%) |
+| Answer keyword match | 31/34 (91%) |
+| Refusal accuracy | 40/41 (98%) |
+| Average latency | 1.06 s |
+
+CSV: `backend/eval/results/eval-20261214-143310.csv`. As expected, the campus
+question still misses with the local model. "How many courses do bachelor's
+students take each semester?" missed again: the FAQ chunk that answers it
+("Full-time students usually take 5 courses per semester") is 6th, at 0.278,
+just behind the 5th chunk (0.277). Its distance moved by 0.001 with the new
+title (0.277 before), so whether it makes the top 5 is down to chance; it
+stays in the misses table. Three misses: placement test, campus address,
+courses per semester.
+
+### "What programs does AUPP offer?" (14 December 2026)
+
+Not in `questions.json`; reported from the chat. The answer listed the
+bachelor's programs but only the MBA among the master's degrees.
+
+- With Gemini embeddings (the partial Gemini index), the top 5 included the
+  junk chunk "Scholarships / - AUPP Scholarships" and the FAQ's out-of-date
+  majors list, which pushed the home page's master's list to 6th. With both
+  left out (`skip_paragraphs`), the Gemini top 5 gives the full answer: every
+  single and dual bachelor's program and all six master's degrees. "What
+  master's degrees does AUPP offer?" also lists all six.
+- With the local model the master's lists are too far away (0.34–0.50, against
+  a top-5 cut-off of about 0.26), so locally the answer still names only the
+  MBA. Raising the top-k from 5 to 8 did not help with either model.
+
+Re-run after skipping both (113 documents / 1039 chunks): retrieval 91%,
+keyword match 91%, refusal 98%, 0.81 s, the same three misses
+(`backend/eval/results/eval-20261214-144928.csv`). Check the programs
+question again with Gemini after deploying.
+
+### Misses, and why
+
+| Question | What happened | Cause |
+|---|---|---|
+| What does the AUPP English Placement Test include? | Answered, but without "essay" | The top 5 chunks were FAQ entries about the test, not the page listing its parts. |
+| Where is the AUPP campus? | Refused | Two causes. (1) The Contact Us page's `<h1>` is a form slogan, so the address section was titled "Sending a message and we'll get back to you soon. > Campus Location". **Changed 14 Dec 2026:** section titles now start with the page title ("Contact Us > Campus Location"). (2) The main cause, not fixed: AUPP gives the address only as a bare line ("#278H, Street 201R, … Russey Keo"), never in a sentence such as "the campus is located at", and the embeddings don't match a street address to "Where is the campus?". Distance of the address chunk: local model 0.454 → 0.432 with the new title (the 5th chunk is at about 0.21, so still far out); Gemini 0.250 → 0.237, about 5th in the partial Gemini index, so borderline. **Check again with Gemini after deploying.** Keyword search (BM25) next to the vector search would find it, but is outside the brief. |
+| How many courses do bachelor's students take each semester? | Answered without "5 courses" / "15 credits" | The FAQ chunk that answers it ranks 5th or 6th (0.277–0.278, a tie with the 5th chunk), so it is in the top 5 in some runs and not others; the tuition-table note is further away (0.338). |
+| Does AUPP have a bachelor's degree in cybersecurity? | Refused | First thought to be an over-cautious model, but the program page was not in the top 5 (the "hit" was only the word in the Faculty of Digital Technologies blurb). Three out-of-date AUPP degree lists without cybersecurity ranked first, with both the local model and Gemini, so the model correctly found no answer. **Fixed 14 Dec 2026:** the out-of-date page was removed from `seed_sources.py` and the policies page's old degree-list paragraphs are skipped (`skip_paragraphs`, `tests/test_skip_paragraphs.py`). |
+| What will the weather be in Phnom Penh tomorrow? (should refuse) | Counted as answered | The model declined politely ("I can only answer AUPP questions [4]") but added a citation, so the app did not treat it as a refusal and showed sources under it. **Fixed 14 Dec 2026:** prompt rule 4 now gives a fixed reply, which `is_refusal()` recognises even with a citation (`tests/test_refusal.py`). |
+
+The first run also found a real bug: Gemini sometimes answers
+`503 UNAVAILABLE` ("model is experiencing high demand"). That error was not
+retried and gave users "Something went wrong". It is now retried like a 429
+rate limit and, if it persists, gives the "assistant is busy" message
+(`app/services/retry.py`, tested in `tests/test_retry.py`).
+
+## Choosing RETRIEVAL_MAX_DISTANCE
+
+If the closest chunk is further away than this, the bot refuses without
+calling the LLM. Too low, and real questions are refused; too high, and
+off-topic questions reach the LLM (which should still refuse them, but can slip).
+
+With the local model, the closest-chunk distances were:
+
+- answerable questions: 0.059 to 0.318
+- should-refuse questions: 0.227 to 0.528 (capital of France 0.478, FIFA 0.459,
+  Python code 0.459, fish amok 0.528; weather 0.329, "my GPA" 0.374, other
+  university's tuition 0.227)
+
+The groups overlap, because some off-topic questions share words with AUPP
+pages ("tuition", "GPA"), so no threshold separates them fully. **0.40** was
+chosen for the local model: no answerable question comes near it (the
+furthest is 0.318), and the four clearly unrelated questions are refused
+without an LLM call. The remaining three are left to the LLM's own refusal.
+The run before the change (threshold 0.5) had the same retrieval results and no
+answerable question was refused by the threshold in either run; the small
+differences in the other numbers come from the model's answers varying
+between runs (and one Gemini overload error in the first run).
+
+Distances depend on the embedding model, so Gemini needs its own value. The
+default 0.5 is only a starting point. **After deploying**, tune it for Gemini:
+
+1. In a terminal, point the backend at the deployed setup: `DATABASE_URL`
+   (Neon), `EMBEDDING_PROVIDER=gemini`, `EMBEDDING_MODEL=gemini-embedding-001`,
+   `CHROMA_COLLECTION=aupp_docs`, `CHROMA_DIR=data/chroma-neon` (see
+   `docs/deployment.md`, step 2, which fills that folder).
+2. Run `python -m eval.run_eval --api-url https://<your-service>.onrender.com`.
+   The answers come from the live site; retrieval runs locally with the same
+   Gemini vectors. It uses about 41 embeddings (one per question).
+3. Read the "RETRIEVAL_MAX_DISTANCE" section of the output, choose a value
+   above the furthest answerable question, set it in Render's environment, and
+   record the run here.
+
+## Tests
+
+`pytest` (from `backend/`, PostgreSQL running) runs 63 tests in a few seconds:
+the cleaner, the chunker, the threshold refusal (the LLM is replaced by a fake,
+so no API calls), the retry of busy errors, and the auth guard on every admin
+route. Database tests run inside a transaction that is rolled back, so they
+leave nothing behind.

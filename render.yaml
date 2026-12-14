@@ -1,0 +1,40 @@
+# Render Blueprint for the AUPP Assistant API (free web service).
+# Render dashboard -> New -> Blueprint -> pick this repository. See docs/deployment.md.
+services:
+  - type: web
+    name: aupp-assistant-api
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    # --proxy-headers: Render's proxy passes on each visitor's real IP address,
+    # so the chat rate limit (20 per minute) applies per visitor, not to everyone at once.
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --proxy-headers --forwarded-allow-ips='*'
+    # Answers 200 straight away, even while the index is being restored after a restart.
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.14.7" # the version used in development
+      - key: APP_ENV
+        value: production
+      # Secrets and per-deployment values: Render asks for these when the Blueprint is created.
+      - key: DATABASE_URL
+        sync: false # Neon connection string, with postgresql+psycopg:// at the start
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: GOOGLE_API_KEY
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false # the Vercel address, e.g. https://aupp-assistant.vercel.app
+      - key: EMBEDDING_PROVIDER
+        value: gemini
+      - key: EMBEDDING_MODEL
+        value: gemini-embedding-001
+      - key: LLM_PROVIDER
+        value: gemini
+      - key: LLM_MODEL
+        value: gemini-3.5-flash-lite
+      - key: CHROMA_COLLECTION
+        value: aupp_docs
+      - key: RETRIEVAL_MAX_DISTANCE
+        value: "0.5" # re-tune with eval/run_eval.py once deployed (docs/evaluation.md)

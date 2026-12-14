@@ -1,0 +1,84 @@
+# API
+
+Base URL: `http://localhost:8001` in development (see README), your Render
+address in production. Interactive docs: `/docs`. All bodies are JSON unless
+stated. Errors are `{"detail": "plain-English message"}` (or a list of field
+problems for invalid input, status 422).
+
+## Health
+
+`GET /api/health` → 200 `{"status": "ok" | "indexing", "database": {...}, "vector_store": {"status": "ok", "detail": "1047 chunks indexed"}}`.
+`indexing` means the index is being filled (for example after a restart); the
+API works, but some answers may be missing until it finishes. 503 with
+`"status": "degraded"` if the database or Chroma cannot be reached.
+
+## Chat (no login)
+
+Rate limit: 20 requests per minute per IP, then 429.
+
+### `POST /api/chat/stream`
+
+Body: `{"message": "How much is tuition per year?", "session_id": null}`
+(`message`: 1–1000 characters; `session_id`: the id from an earlier answer, to
+continue that conversation). Response: `text/event-stream`, events in order:
+
+```
+event: session
+data: {"session_id": "..."}
+
+event: token                     (repeated)
+data: {"token": "Based on the available AUPP information, "}
+
+event: sources
+data: {"sources": [{"title": "...", "url": "...", "page_number": null, "section_title": "..."}]}
+
+event: done
+data: {"message_id": "..."}
+```
+
+On failure a single `event: error` with `{"message": "..."}` is sent instead,
+and the stream ends. Messages: assistant busy (rate limit or overload), daily
+limit reached, conversation not found, or a generic error. A refusal arrives as
+ordinary tokens with an empty `sources` list. The answer is saved only after
+the last token.
+
+### `POST /api/chat`
+
+Same body; returns the whole answer at once (used by the evaluation script):
+`{"session_id", "message_id", "answer", "sources", "was_refusal"}`. Errors:
+404 unknown session, 503 busy or daily limit, 500 other.
+
+## Feedback (no login)
+
+`POST /api/feedback` with `{"chat_message_id", "rating": "helpful" | "not_helpful", "reason": "incorrect" | "missing" | "unclear" | "other" | null, "comment": ""}`.
+One rating per answer: rating again updates it. 404 if the id is not an assistant answer.
+
+## Staff login
+
+`POST /api/auth/login` with `{"email", "password"}` → `{"access_token", "token_type": "bearer", "user": {"id", "email", "full_name", "role"}}`.
+401 wrong email or password (same message for both); 403 if the account is not
+an admin. The token expires after `ACCESS_TOKEN_EXPIRE_MINUTES` (default 24 h).
+Send it as `Authorization: Bearer <token>`.
+
+`GET /api/auth/me` → the logged-in user; 401 without a valid token.
+
+## Documents (admin)
+
+All need an admin token: 401 without a valid token, 403 for a non-admin.
+
+| Route | Result |
+|---|---|
+| `GET /api/documents` | Every document: `id, title, source_url, document_type, status (pending/indexed/failed), version, last_indexed_at, created_at, chunk_count, is_upload, last_message` |
+| `POST /api/documents/upload` | Multipart: `file` (PDF, max `MAX_UPLOAD_MB`, default 20) and optional `title`. 202 `{"message", "document_ids"}`; indexing runs in the background. 400 not a PDF, 413 too big, 409 another job is running. A file with the same name as an earlier upload replaces it. |
+| `POST /api/documents/refresh` | `{"document_ids": [...]}` or `{}` for every seed source. 202; 404 unknown id; 409 busy. |
+| `DELETE /api/documents/{id}` | 204; removes the document, its chunks and vectors. 404; 409 busy. |
+| `GET /api/documents/{id}/chunks` | The document's chunks in order: `chunk_index, section_title, page_number, content`. |
+| `GET /api/documents/logs` | The latest 50 ingestion runs, newest first. |
+| `GET /api/documents/{id}/file` | **No login.** The uploaded PDF, shown inline (source cards link here). 404 for seed documents. |
+
+## Admin analytics
+
+| Route | Result |
+|---|---|
+| `GET /api/admin/analytics` | `total_questions, total_answers, refusals, refusal_rate, helpful, not_helpful, helpful_ratio` (null without ratings), `questions_per_day` (the last 30 days, Cambodian time, oldest first), `top_questions` (20, lower-cased and trimmed). |
+| `GET /api/admin/feedback` | The latest 100 ratings, each with the question and the answer it rated. |

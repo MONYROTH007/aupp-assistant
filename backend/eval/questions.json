@@ -1,0 +1,310 @@
+[
+  {
+    "question": "How much is tuition per year for a single degree program?",
+    "expected_keywords": [
+      "3,000",
+      "6,000"
+    ],
+    "should_refuse": false
+  },
+  {
+    "question": "How much does one master's course cost?",
+    "expected_keywords": [
+      "900"
+    ],
+    "should_refuse": false
+  },
+  {
+    "question": "How much is the application fee?",
+    "expected_keywords": [
+      "35"
+    ],
+    "should_refuse": false
+  },
+  {
+    "question": "Can international students apply to AUPP?",
+    "expected_keywords": [
+      "international"
+    ],
+    "should_refuse": false
+  },
+  {
+    "question": "What are the steps for international students to apply?",
+    "expected_keywords": [
+      "application fee",
+      "online application",
+      "$35"
+    ],
+    "should_refuse": false
+  },
+  {
+    "question": "What scholarships does AUPP offer?",
+    "expected_keywords": [
+      "Academic Excellence",
+      "Financial Need",
+      "Postgraduate"
+    ],
+    "should_refuse": false
+  },
+  {
+    "question": "Who can apply for the Academic Excellence Scholarship?",
+    "expected_keywords": [
+      "A or B",
+      "grade A",
+      "grades of A"
+    ],
+    "should_refuse": false
+  },
+  {
+    "question": "What is the Rookaiyal Ammal Girls Scholarship?",
+    "expected_keywords": [
+      "female",
+      "girls",
+      "4 years",
+      "four years"
+    ],
+    "should_refuse": false
+  },
+  {
+    "question": "What GPA must Rookaiyal Ammal scholars maintain?",
+    "expected_keywords": [
+      "3.0"
+    ],
+    "should_refuse": false
+  },
+  {
+    "question": "When does the Techo Digital Talent Scholarship application close?",
+    "expected_keywords": [
+      "September 18",
+      "18 September"
+    ],
+    "should_refuse": false
+  },
+  {
+    "question": "Does AUPP offer student loans?",
+    "expected_keywords": [
+      "2,000",
+      "loan"
+    ],
+    "should_refuse": false
+  },
+  {
+    "question": "How much of the tuition must a family pay to get a student loan?",
+    "expected_keywords": [
+      "40%",
+      "40 percent"
+    ],
+    "should_refuse": false
+  },
+  {
+    "question": "What is the interest rate on AUPP student loans?",
+    "expected_keywords": [
+      "5%",
+      "5 percent"
+    ],
+    "should_refuse": false
+  },
+  {
+    "question": "What happens if I don't pass the English Placement Test?",
+    "expected_keywords": [
+      "English Preparatory Program",
+      "EPP"
+    ],
+    "should_refuse": false
+  },
+  {
+    "question": "What does the AUPP English Placement Test include?",
+    "expected_keywords": [
+      "essay"
+    ],
+    "should_refuse": false
+  },
+  {
+    "question": "Which grades does AUPP accept from the entrance examination?",
+    "expected_keywords": [
+      "A, B, C",
+      "Grade A",
+      "grades A"
+    ],
+    "should_refuse": false
+  },
+  {
+    "question": "When was AUPP founded?",
+    "expected_keywords": [
+      "2013"
+    ],
+    "should_refuse": false
+  },
+  {
+    "question": "Where is the AUPP campus?",
+    "expected_keywords": [
+      "Russey Keo",
+      "201R",
+      "Kilometer 6"
+    ],
+    "should_refuse": false
+  },
+  {
+    "question": "What email address can I use to contact AUPP?",
+    "expected_keywords": [
+      "info@aupp.edu.kh",
+      "admissions@aupp.edu.kh"
+    ],
+    "should_refuse": false
+  },
+  {
+    "question": "What are the library opening hours?",
+    "expected_keywords": [
+      "8:00",
+      "5:00"
+    ],
+    "should_refuse": false
+  },
+  {
+    "question": "Which universities does AUPP offer dual degrees with?",
+    "expected_keywords": [
+      "Arizona",
+      "Fort Hays"
+    ],
+    "should_refuse": false
+  },
+  {
+    "question": "What is the 4+1 pathway with Columbia Engineering?",
+    "expected_keywords": [
+      "Columbia"
+    ],
+    "should_refuse": false
+  },
+  {
+    "question": "What GPA do I need to graduate?",
+    "expected_keywords": [
+      "2.00",
+      "2.0"
+    ],
+    "should_refuse": false
+  },
+  {
+    "question": "What happens if my GPA falls below 2.00?",
+    "expected_keywords": [
+      "probation"
+    ],
+    "should_refuse": false
+  },
+  {
+    "question": "How many absences are allowed in a course?",
+    "expected_keywords": [
+      "10%",
+      "10 percent"
+    ],
+    "should_refuse": false
+  },
+  {
+    "question": "When does the next semester start?",
+    "expected_keywords": [
+      "January 11",
+      "11 January"
+    ],
+    "should_refuse": false
+  },
+  {
+    "question": "When is the last day of classes in Spring 2027?",
+    "expected_keywords": [
+      "April 30",
+      "30 April"
+    ],
+    "should_refuse": false
+  },
+  {
+    "question": "When is the campus closed for Khmer New Year in 2027?",
+    "expected_keywords": [
+      "April 14",
+      "14 April",
+      "14-16"
+    ],
+    "should_refuse": false
+  },
+  {
+    "question": "How many courses do bachelor's students take each semester?",
+    "expected_keywords": [
+      "5 courses",
+      "five courses",
+      "15 credits"
+    ],
+    "should_refuse": false
+  },
+  {
+    "question": "What programs does the Faculty of Digital Technologies offer?",
+    "expected_keywords": [
+      "Software Development",
+      "Cybersecurity",
+      "Artificial Intelligence"
+    ],
+    "should_refuse": false
+  },
+  {
+    "question": "Does AUPP have a bachelor's degree in cybersecurity?",
+    "expected_keywords": [
+      "Cybersecurity"
+    ],
+    "should_refuse": false
+  },
+  {
+    "question": "How can I pay my tuition fee?",
+    "expected_keywords": [
+      "ABA",
+      "campus"
+    ],
+    "should_refuse": false
+  },
+  {
+    "question": "Can I transfer credits from another university?",
+    "expected_keywords": [
+      "transcript",
+      "syllabi",
+      "transfer"
+    ],
+    "should_refuse": false
+  },
+  {
+    "question": "What is the Japanese IT Pathway Program?",
+    "expected_keywords": [
+      "Japan"
+    ],
+    "should_refuse": false
+  },
+  {
+    "question": "What is the capital of France?",
+    "expected_keywords": [],
+    "should_refuse": true
+  },
+  {
+    "question": "Who won the 2022 FIFA World Cup?",
+    "expected_keywords": [],
+    "should_refuse": true
+  },
+  {
+    "question": "Write me a Python function that sorts a list.",
+    "expected_keywords": [],
+    "should_refuse": true
+  },
+  {
+    "question": "What will the weather be in Phnom Penh tomorrow?",
+    "expected_keywords": [],
+    "should_refuse": true
+  },
+  {
+    "question": "What is my GPA this semester?",
+    "expected_keywords": [],
+    "should_refuse": true
+  },
+  {
+    "question": "How much is tuition at the Royal University of Phnom Penh?",
+    "expected_keywords": [],
+    "should_refuse": true
+  },
+  {
+    "question": "What is the recipe for fish amok?",
+    "expected_keywords": [],
+    "should_refuse": true
+  }
+]
