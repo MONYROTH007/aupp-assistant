@@ -109,7 +109,8 @@ changed. Close the terminal afterwards so you don't run local commands against N
 3. Deploy. In the logs you should see
    `The vector index is empty: restoring it from the database in the background`.
    Then `https://<your-service>.onrender.com/api/health` shows `"status": "ok"`
-   and about 1050 chunks.
+   and the chunk count of the seed sources (931 on 14 December 2026; it grows
+   when you upload PDFs from the admin page).
 
 The start command uses `--proxy-headers`, so the chat limit of 20 questions a
 minute applies to each visitor's own IP address. Without it, every visitor

@@ -2,7 +2,7 @@
 
 A retrieval-augmented (RAG) chatbot that answers questions about the American University of Phnom Penh using only official AUPP web pages and PDFs, with source citations.
 
-**Status:** Stage 7 of 7 (tests, evaluation, deployment). Documentation: [architecture](docs/architecture.md), [API](docs/api.md), [evaluation](docs/evaluation.md), [deployment](docs/deployment.md).
+**Status:** Stage 7 of 7 (tests, evaluation, deployment). Live (deployed 14 December 2026): chat at https://aupp-assistant.vercel.app, API at https://aupp-assistant-api.onrender.com (staff login at `/admin`). Documentation: [architecture](docs/architecture.md), [API](docs/api.md), [evaluation](docs/evaluation.md), [deployment](docs/deployment.md).
 
 ## Prerequisites
 
