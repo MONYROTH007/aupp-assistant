@@ -158,7 +158,10 @@ the local model got wrong, asked once each through `POST /api/chat`:
 So these misses came from the small local model, not from missing data.
 The full evaluation with Gemini (and the Gemini value of
 `RETRIEVAL_MAX_DISTANCE`) follows once the daily quota has reset: it needs
-41 embeddings, and filling Neon used 931 of the day's 1000.
+about 82 embeddings (two per question: one for the script's own retrieval,
+one in the API), and filling Neon used 931 of the day's 1000. A first attempt
+the same day stopped at question 31 on the daily quota; since then
+`run_eval.py` stops cleanly and still saves the questions it finished.
 
 ### Misses, and why
 
@@ -208,7 +211,8 @@ default 0.5 is only a starting point. **After deploying**, tune it for Gemini:
    `docs/deployment.md`, step 2, which fills that folder).
 2. Run `python -m eval.run_eval --api-url https://<your-service>.onrender.com`.
    The answers come from the live site; retrieval runs locally with the same
-   Gemini vectors. It uses about 41 embeddings (one per question).
+   Gemini vectors. It uses about 82 embeddings (two per question: one here,
+   one in the API); if the daily quota runs out, it stops and saves what it finished.
 3. Read the "RETRIEVAL_MAX_DISTANCE" section of the output, choose a value
    above the furthest answerable question, set it in Render's environment, and
    record the run here.

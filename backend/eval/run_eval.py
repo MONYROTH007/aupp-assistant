@@ -16,6 +16,9 @@ For each question it measures:
   - latency of POST /api/chat.
 
 It prints a table and a summary, and writes every row to eval/results/*.csv.
+Each question uses two embeddings (one here, one in the API). If the daily
+free-tier quota runs out part-way, it stops and still reports and saves the
+questions it finished.
 The questions are saved as ordinary chats, so they show up in the admin analytics.
 """
 
@@ -30,7 +33,9 @@ from pathlib import Path
 import httpx
 
 from app.config import get_settings
+from app.routers.chat import DAILY_LIMIT_MESSAGE
 from app.services.retriever import retrieve
+from app.services.retry import DailyQuotaError
 
 EVAL_DIR = Path(__file__).resolve().parent
 QUESTIONS_FILE = EVAL_DIR / "questions.json"
@@ -163,10 +168,24 @@ def main() -> int:
     with httpx.Client(base_url=args.api_url.rstrip("/"), timeout=120) as client:
         for number, item in enumerate(questions, start=1):
             print(f"[{number}/{len(questions)}] {item['question']}", flush=True)
-            results.append(evaluate(item, client))
+            try:
+                result = evaluate(item, client)
+            except DailyQuotaError:
+                # The retriever in this process hit the quota: stop here.
+                result = None
+            if result is None or DAILY_LIMIT_MESSAGE in result.error:
+                print(
+                    f"\nStopping: the AI provider's daily free-tier quota is used up. "
+                    f"{len(results)} of {len(questions)} questions finished; "
+                    "run again after the quota resets for the full set."
+                )
+                break
+            results.append(result)
             if number < len(questions):
                 time.sleep(args.delay)
 
+    if not results:
+        return 1
     print_report(results)
     print(f"\nWrote {write_csv(results)}")
     return 0
