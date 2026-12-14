@@ -7,7 +7,7 @@ import type {
   IngestionStarted,
 } from "../types/admin";
 import type { TokenResponse, User } from "../types/auth";
-import type { ChatSessionSummary, FeedbackRating, FeedbackReason, SavedMessage, Source } from "../types/chat";
+import type { FeedbackRating, FeedbackReason, Source } from "../types/chat";
 
 export const API_URL = (import.meta.env.VITE_API_URL ?? "http://localhost:8000").replace(/\/$/, "");
 
@@ -157,11 +157,6 @@ export function sendFeedback(
 ): Promise<void> {
   return post("/api/feedback", { chat_message_id: chatMessageId, rating, reason, comment });
 }
-
-export const listSessions = () => request<ChatSessionSummary[]>("/api/chat/sessions");
-
-export const getSessionMessages = (sessionId: string) =>
-  request<SavedMessage[]>(`/api/chat/sessions/${sessionId}/messages`);
 
 // ---------- Auth ----------
 
