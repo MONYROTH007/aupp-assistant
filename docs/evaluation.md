@@ -142,12 +142,30 @@ keyword match 91%, refusal 98%, 0.81 s, the same three misses
 (`backend/eval/results/eval-20261214-144928.csv`). Check the programs
 question again with Gemini after deploying.
 
+### First check with Gemini embeddings (14 December 2026)
+
+Setup: Neon filled with Gemini vectors (`gemini-embedding-001`, 112 seed
+sources / 931 chunks; no uploaded PDFs), answers `gemini-3.5-flash-lite`,
+`RETRIEVAL_MAX_DISTANCE=0.5`, API run locally against Neon. Three questions
+the local model got wrong, asked once each through `POST /api/chat`:
+
+| Question | Local model (bge-small) | Gemini |
+|---|---|---|
+| What programs does AUPP offer? | Bachelor's programs, but only the MBA among master's degrees | All single and dual bachelor's programs, all six master's degrees, and the English Preparatory Program |
+| What master's degrees does AUPP offer? | MBA, LL.M., LL.M. in AI | All six: MBA, MLS, LL.M. in International Business and Digital Technologies, LL.M. in Cybersecurity, LL.M. in AI, MSc in Computer Science (AI Specialization) |
+| Where is the AUPP campus? | Refused | The full address and the mailing address, with a citation |
+
+So these misses came from the small local model, not from missing data.
+The full evaluation with Gemini (and the Gemini value of
+`RETRIEVAL_MAX_DISTANCE`) follows once the daily quota has reset: it needs
+41 embeddings, and filling Neon used 931 of the day's 1000.
+
 ### Misses, and why
 
 | Question | What happened | Cause |
 |---|---|---|
 | What does the AUPP English Placement Test include? | Answered, but without "essay" | The top 5 chunks were FAQ entries about the test, not the page listing its parts. |
-| Where is the AUPP campus? | Refused | Two causes. (1) The Contact Us page's `<h1>` is a form slogan, so the address section was titled "Sending a message and we'll get back to you soon. > Campus Location". **Changed 14 Dec 2026:** section titles now start with the page title ("Contact Us > Campus Location"). (2) The main cause, not fixed: AUPP gives the address only as a bare line ("#278H, Street 201R, … Russey Keo"), never in a sentence such as "the campus is located at", and the embeddings don't match a street address to "Where is the campus?". Distance of the address chunk: local model 0.454 → 0.432 with the new title (the 5th chunk is at about 0.21, so still far out); Gemini 0.250 → 0.237, about 5th in the partial Gemini index, so borderline. **Check again with Gemini after deploying.** Keyword search (BM25) next to the vector search would find it, but is outside the brief. |
+| Where is the AUPP campus? | Refused | Two causes. (1) The Contact Us page's `<h1>` is a form slogan, so the address section was titled "Sending a message and we'll get back to you soon. > Campus Location". **Changed 14 Dec 2026:** section titles now start with the page title ("Contact Us > Campus Location"). (2) The main cause, not fixed: AUPP gives the address only as a bare line ("#278H, Street 201R, … Russey Keo"), never in a sentence such as "the campus is located at", and the embeddings don't match a street address to "Where is the campus?". Distance of the address chunk: local model 0.454 → 0.432 with the new title (the 5th chunk is at about 0.21, so still far out); Gemini 0.250 → 0.237, about 5th in the partial Gemini index, so borderline. **Checked with Gemini (full index, 14 Dec 2026): answered correctly** (see above). Keyword search (BM25) next to the vector search would find it, but is outside the brief. |
 | How many courses do bachelor's students take each semester? | Answered without "5 courses" / "15 credits" | The FAQ chunk that answers it ranks 5th or 6th (0.277–0.278, a tie with the 5th chunk), so it is in the top 5 in some runs and not others; the tuition-table note is further away (0.338). |
 | Does AUPP have a bachelor's degree in cybersecurity? | Refused | First thought to be an over-cautious model, but the program page was not in the top 5 (the "hit" was only the word in the Faculty of Digital Technologies blurb). Three out-of-date AUPP degree lists without cybersecurity ranked first, with both the local model and Gemini, so the model correctly found no answer. **Fixed 14 Dec 2026:** the out-of-date page was removed from `seed_sources.py` and the policies page's old degree-list paragraphs are skipped (`skip_paragraphs`, `tests/test_skip_paragraphs.py`). |
 | What will the weather be in Phnom Penh tomorrow? (should refuse) | Counted as answered | The model declined politely ("I can only answer AUPP questions [4]") but added a citation, so the app did not treat it as a refusal and showed sources under it. **Fixed 14 Dec 2026:** prompt rule 4 now gives a fixed reply, which `is_refusal()` recognises even with a citation (`tests/test_refusal.py`). |

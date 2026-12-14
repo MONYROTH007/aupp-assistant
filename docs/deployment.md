@@ -67,9 +67,18 @@ Gemini vectors. In the same terminal (with `DATABASE_URL` still set to Neon):
 ```bash
 export EMBEDDING_PROVIDER=gemini EMBEDDING_MODEL=gemini-embedding-001 \
        CHROMA_COLLECTION=aupp_docs CHROMA_DIR=data/chroma-neon \
-       EMBED_BATCH_SIZE=20 EMBED_BATCH_PAUSE_SECONDS=2
+       EMBED_BATCH_SIZE=20 EMBED_BATCH_PAUSE_SECONDS=15
 python -m app.scripts.ingest_seed
 ```
+
+In PowerShell, set each variable with `$env:NAME = 'value'` instead of
+`export`, and put the Neon address in single quotes (it contains `&`).
+
+The 15-second pause keeps the run under the free tier's per-minute limit
+(about 100 embeddings a minute; each chunk counts as one). With a 2-second
+pause, Gemini answered `429 RESOURCE_EXHAUSTED` and the script had to wait
+and retry. A few "Provider busy" warnings are harmless as long as each source
+ends with `success`.
 
 `CHROMA_DIR=data/chroma-neon` keeps this run's local copy of the index apart
 from your development index (`data/chroma/`); the copy that matters is in Neon.
@@ -79,6 +88,9 @@ This needs about 1050 embeddings, a little more than one day's quota. When the
 quota runs out the script stops with a clear message; run the same command
 again the next day and it continues where it stopped (finished documents are
 skipped). The vectors go into Neon, which is what Render restores from.
+(Done on 14 December 2026: all 112 seed sources, 931 chunks, in one day's
+quota. Uploaded PDFs are not seed sources: upload them again from the admin
+page after deploying.)
 
 Environment variables override `backend/.env`, so your local settings are not
 changed. Close the terminal afterwards so you don't run local commands against Neon by mistake.

@@ -55,9 +55,11 @@ class Settings(BaseSettings):
     fetch_timeout_seconds: int = 30
     chunk_size: int = 800
     chunk_overlap: int = 150
-    # Small batches with a pause keep ingestion inside free-tier rate limits.
+    # Small batches with a pause keep ingestion inside free-tier rate limits:
+    # Gemini's free tier allows about 100 embeddings a minute (each chunk counts),
+    # so 20 every 15 s is about 80 a minute. 2 s was too fast (429 warnings).
     embed_batch_size: int = 20
-    embed_batch_pause_seconds: float = 2.0
+    embed_batch_pause_seconds: float = 15.0
 
     # Retrieval
     retrieval_top_k: int = 5
