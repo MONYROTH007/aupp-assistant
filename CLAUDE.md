@@ -25,7 +25,7 @@ Final-year project by a solo student. A RAG chatbot for the American University 
 - [x] **Stage 4 — SSE streaming endpoint `POST /api/chat/stream`** (done, tested: event order, refusal, errors, nothing saved on disconnect)
 - [x] **Stage 5 — React chat UI (streaming, sources, feedback)** (done, accepted in the browser)
 - [x] **Stage 6 — Staff login and admin dashboard** (done, tested, accepted in the browser; visitors don't log in, chat kept in the browser tab)
-- [ ] Stage 7 — Tests, evaluation script, deployment docs
+- [x] **Stage 7 — Tests, evaluation script, deployment docs** (done, accepted on the live site 15 Dec 2026: Gemini eval 97/97/100%, threshold 0.40, cold-start handling)
 
 When a stage is finished and I confirm it works, tick it here.
 
@@ -94,7 +94,7 @@ Stage 6 (staff login + admin dashboard): **Agreed 11 Dec 2026: visitors never lo
 - Frontend: `context/AuthContext.tsx` (staff token in localStorage, checked with `/me` on start); `pages/AdminPage.tsx` shows `LoginPage` ("Staff login") when nobody is logged in, then tabs Analytics & feedback / Documents; `components/admin/` (AnalyticsPanel, DocumentsPanel, FeedbackList). Header shows Admin + Log out only for a logged-in admin; About links "staff login". `ChatPage` keeps the conversation in `sessionStorage` (key `aupp-chat`): survives reload, cleared on tab close or New chat; an answer cut off by a reload shows "Try again". `SourceCards` turns relative `/api/...` URLs (uploads) into API URLs.
 - The per-day chart is plain HTML/CSS (no chart library), one blue (`#257de0`, dark `#338ced`), checked with the dataviz palette validator; hover/focus shows each day, and "Show as table" lists every value.
 
-Stage 7 (tests, evaluation, deployment) — built and run, waiting for my confirmation:
+Stage 7 (tests, evaluation, deployment) — done, accepted 15 Dec 2026:
 
 - **Vectors in Postgres (agreed 11 Dec 2026):** `document_chunks.embedding` (REAL[]) + `embedding_model`, migration `0003`. `ingestion.start_restore_if_empty()` runs at startup (lifespan): empty Chroma → background thread copies saved vectors back (~5 s for 1047 chunks, no embedding calls), then ingests documents without vectors for the current model. `/api/health` returns 200 with `"status": "indexing"` while any ingestion job runs. `_is_unchanged` also restores from Postgres instead of re-embedding.
 - `services/retry.py` retries Gemini `503 UNAVAILABLE` (overload) like 429 → "busy" message (found by the eval).
