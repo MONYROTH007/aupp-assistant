@@ -4,6 +4,7 @@ import ChatInput from "../components/ChatInput";
 import MessageBubble from "../components/MessageBubble";
 import SuggestedQuestions from "../components/SuggestedQuestions";
 import { ApiError, streamChat } from "../services/api";
+import { waitUntilAwake } from "../services/wakeUp";
 import type { AssistantMessage, Message } from "../types/chat";
 
 // The current conversation is kept in this browser tab (sessionStorage), so it
@@ -11,6 +12,9 @@ import type { AssistantMessage, Message } from "../types/chat";
 // closed. Nothing is kept after that, which matters on shared campus computers.
 const STORAGE_KEY = "aupp-chat";
 const CUT_OFF_ERROR = "The answer was cut off before it finished. Please try again.";
+// The server sleeps after about 15 idle minutes, so after 5 minutes without a
+// sign of life it is checked again before the next question.
+const RECENTLY_AWAKE_MS = 5 * 60_000;
 
 interface SavedChat {
   sessionId: string | null;
@@ -25,6 +29,27 @@ export default function ChatPage() {
   // Lets "New chat" stop an answer that is still arriving.
   const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+  // Shows the "Waking up" notice while the server wakes from sleep.
+  const [isWaking, setIsWaking] = useState(false);
+  const wakeRef = useRef<Promise<void> | null>(null); // the wake-up check in progress, if any
+  const lastAwakeRef = useRef(0); // when the server last answered
+
+  /** Resolves when the server can answer. One check at a time; skipped if it answered recently. */
+  function ensureAwake(): Promise<void> {
+    if (Date.now() - lastAwakeRef.current < RECENTLY_AWAKE_MS) return Promise.resolve();
+    if (!wakeRef.current) {
+      wakeRef.current = waitUntilAwake(setIsWaking).then(() => {
+        lastAwakeRef.current = Date.now();
+        wakeRef.current = null;
+      });
+    }
+    return wakeRef.current;
+  }
+
+  // Start waking the server as soon as the page opens, before the first question.
+  useEffect(() => {
+    ensureAwake();
+  }, []);
 
   useEffect(() => {
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ sessionId, messages } satisfies SavedChat));
@@ -57,6 +82,10 @@ export default function ChatPage() {
     abortRef.current = controller;
 
     try {
+      // A question asked while the server wakes up waits here (the answer shows
+      // the typing dots, the notice says why), then is sent by itself.
+      await ensureAwake();
+      if (controller.signal.aborted) return; // "New chat" was pressed while waiting
       await streamChat(
         question,
         sessionId,
@@ -64,7 +93,10 @@ export default function ChatPage() {
           onSession: setSessionId,
           onToken: (token) => updateAssistant(assistantId, (message) => ({ content: message.content + token })),
           onSources: (sources) => updateAssistant(assistantId, () => ({ sources })),
-          onDone: (messageId) => updateAssistant(assistantId, () => ({ status: "done", messageId })),
+          onDone: (messageId) => {
+            lastAwakeRef.current = Date.now();
+            updateAssistant(assistantId, () => ({ status: "done", messageId }));
+          },
         },
         controller.signal,
       );
@@ -131,6 +163,14 @@ export default function ChatPage() {
 
       <div className="border-t border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950">
         <div className="mx-auto w-full max-w-3xl px-4 pt-3">
+          {isWaking && (
+            <p
+              role="status"
+              className="mb-2 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+            >
+              Waking up the assistant. This can take a minute or two…
+            </p>
+          )}
           {messages.length > 0 && (
             <div className="mb-2">
               <button

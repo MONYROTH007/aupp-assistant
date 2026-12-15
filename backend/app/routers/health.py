@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.dependencies import get_db
 from app.schemas import ComponentHealth, HealthResponse
-from app.services.ingestion import job_is_running
+from app.services.ingestion import is_restoring, job_is_running
 from app.services.vector_store import get_collection
 
 router = APIRouter(prefix="/api", tags=["health"])
@@ -13,7 +13,10 @@ router = APIRouter(prefix="/api", tags=["health"])
 @router.get("/health", response_model=HealthResponse)
 def health(response: Response, db: Session = Depends(get_db)) -> HealthResponse:
     """Check that PostgreSQL and Chroma are reachable. Returns 503 if either fails.
-    While documents are being indexed it still returns 200, with status "indexing"."""
+
+    Otherwise 200, with status "starting" while the index is being restored
+    after a restart (chat answers 503 until then; the website waits for "ok"),
+    "indexing" while documents are being (re)indexed, or "ok"."""
     try:
         db.execute(text("SELECT 1"))
         database = ComponentHealth(status="ok")
@@ -32,6 +35,8 @@ def health(response: Response, db: Session = Depends(get_db)) -> HealthResponse:
 
     if not all_ok:
         overall = "degraded"
+    elif is_restoring():
+        overall = "starting"
     elif job_is_running():
         overall = "indexing"
     else:

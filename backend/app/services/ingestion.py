@@ -76,6 +76,18 @@ def job_is_running() -> bool:
     return _job_lock.locked()
 
 
+# Set while the index is being copied back from the database after a restart
+# (on Render this takes about 90 s). Chat waits until it is clear, because an
+# answer searched in a half-filled index could be wrong and then be cached.
+# An ordinary job (an admin's upload or refresh) does not set it: the rest of
+# the index is complete then, so chat keeps working.
+_restoring = threading.Event()
+
+
+def is_restoring() -> bool:
+    return _restoring.is_set()
+
+
 def run_job(document_ids: list[uuid.UUID]) -> None:
     """Ingest the documents one by one (runs in the background after the
     admin's request has returned). Stops early if the daily quota runs out."""
@@ -99,12 +111,18 @@ def start_restore_if_empty() -> bool:
     background so the API can answer /api/health at once. Returns True if started."""
     if vector_store.get_collection().count() > 0 or not try_start_job():
         return False
+    _restoring.set()  # before the thread starts, so no question slips in first
     threading.Thread(target=_restore_then_ingest, name="index-restore", daemon=True).start()
     return True
 
 
 def _restore_then_ingest() -> None:
-    """Copy saved vectors back into Chroma, then ingest the documents that had none."""
+    """Copy saved vectors back into Chroma, then ingest the documents that had none.
+
+    Chat is allowed again as soon as the saved vectors are back: documents that
+    still need embedding (e.g. a new upload) can take minutes and are only a
+    small part of the index.
+    """
     try:
         with SessionLocal() as db:
             missing = restore_index(db)
@@ -113,6 +131,8 @@ def _restore_then_ingest() -> None:
         logger.exception("Restoring the vector index failed")
         release_job()
         return
+    finally:
+        _restoring.clear()
     run_job(missing)  # frees the job slot when it ends
 
 

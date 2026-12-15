@@ -26,9 +26,10 @@ class ComponentHealth(BaseModel):
 
 
 class HealthResponse(BaseModel):
-    # "indexing": everything works, but documents are being (re)indexed, e.g. the
-    # index is being restored after a restart, so some answers may be missing.
-    status: Literal["ok", "indexing", "degraded"]
+    # "starting": the index is being restored after a restart; chat answers 503
+    # until it is back. "indexing": everything works, but documents are being
+    # (re)indexed, so answers from those documents may be missing.
+    status: Literal["ok", "starting", "indexing", "degraded"]
     database: ComponentHealth
     vector_store: ComponentHealth
 

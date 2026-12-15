@@ -66,6 +66,26 @@ function post<T>(path: string, body: unknown): Promise<T> {
   return request<T>(path, { method: "POST", body: JSON.stringify(body) });
 }
 
+// ---------- Health ----------
+
+/** "starting": the API is restoring its index after a restart and answers chat with 503. */
+export type HealthStatus = "ok" | "starting" | "indexing" | "degraded";
+
+/**
+ * The API's state, or null if it gave no usable answer in time: on Render's
+ * free plan it is then asleep or waking up (the request hangs, or gets a 502).
+ */
+export async function getHealthStatus(timeoutMs: number): Promise<HealthStatus | null> {
+  try {
+    const response = await fetch(`${API_URL}/api/health`, { signal: AbortSignal.timeout(timeoutMs) });
+    if (response.status === 503) return "degraded"; // awake, but the database or index failed
+    if (!response.ok) return null;
+    return ((await response.json()) as { status: HealthStatus }).status;
+  } catch {
+    return null;
+  }
+}
+
 // ---------- Chat ----------
 
 export interface StreamHandlers {
@@ -162,9 +182,6 @@ export function sendFeedback(
 
 export const login = (email: string, password: string) =>
   post<TokenResponse>("/api/auth/login", { email, password });
-
-export const register = (email: string, password: string, fullName: string) =>
-  post<TokenResponse>("/api/auth/register", { email, password, full_name: fullName });
 
 export const getMe = () => request<User>("/api/auth/me");
 

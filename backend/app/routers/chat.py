@@ -10,7 +10,7 @@ from app.config import get_settings
 from app.database import SessionLocal
 from app.dependencies import get_db, limiter
 from app.schemas import ChatRequest, ChatResponse
-from app.services import rag_service
+from app.services import ingestion, rag_service
 from app.services.retry import DailyQuotaError, RateLimitError
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
@@ -20,6 +20,7 @@ BUSY_MESSAGE = "The assistant is busy, please try again in a minute."
 DAILY_LIMIT_MESSAGE = "The assistant has reached its daily limit. Please try again later."
 SESSION_NOT_FOUND_MESSAGE = "This conversation could not be found. Please start a new chat."
 GENERIC_ERROR_MESSAGE = "Sorry, something went wrong while answering. Please try again."
+STARTING_MESSAGE = "The assistant is starting up. Please try again in a minute."
 
 
 class EmptyAnswerError(Exception):
@@ -31,6 +32,7 @@ class EmptyAnswerError(Exception):
 def chat(request: Request, body: ChatRequest, db: Session = Depends(get_db)) -> ChatResponse:
     """Answer one question from AUPP sources (no streaming). No login needed."""
     # `request` is not used here, but slowapi needs it to find the client's IP.
+    _check_ready()
     try:
         return rag_service.answer_question(db, body.message, body.session_id)
     except Exception as exc:
@@ -50,6 +52,7 @@ def chat_stream(request: Request, body: ChatRequest) -> StreamingResponse:
     Events, in order: session, token (repeated), sources, done.
     On failure: a single error event, then the stream ends.
     """
+    _check_ready()  # before the stream starts, so the client gets a plain 503
     return StreamingResponse(
         _answer_events(body),
         media_type="text/event-stream",
@@ -87,6 +90,13 @@ def _answer_events(body: ChatRequest) -> Iterator[str]:
         except Exception as exc:
             _, message_text = _describe_failure(exc)
             yield _sse("error", {"message": message_text})
+
+
+def _check_ready() -> None:
+    """Refuse questions while the index is being restored after a restart: an
+    answer searched in a half-filled index could be wrong, and would be cached."""
+    if ingestion.is_restoring():
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, STARTING_MESSAGE)
 
 
 def _sse(event: str, data: dict) -> str:
