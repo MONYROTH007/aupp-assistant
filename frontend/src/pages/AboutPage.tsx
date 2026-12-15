@@ -2,7 +2,7 @@ import { Link } from "react-router";
 
 export default function AboutPage() {
   return (
-    <main className="min-h-0 flex-1 overflow-y-auto">
+    <main className="relative min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto w-full max-w-3xl space-y-5 px-4 py-8 leading-relaxed">
         <h1 className="text-2xl font-semibold">About AUPP Assistant</h1>
 

@@ -24,7 +24,7 @@ export default function AdminPage() {
   if (user.role !== "admin") return <Message>Only administrators can open this page.</Message>;
 
   return (
-    <main className="min-h-0 flex-1 overflow-y-auto">
+    <main className="relative min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto w-full max-w-6xl px-4 py-6">
         <h1 className="mb-4 text-2xl font-semibold">Admin dashboard</h1>
         <div role="tablist" aria-label="Admin sections" className="mb-6 flex gap-1 border-b border-slate-200 dark:border-slate-800">
@@ -86,7 +86,7 @@ function AnalyticsTab() {
 
 function Message({ children }: { children: ReactNode }) {
   return (
-    <main className="min-h-0 flex-1 overflow-y-auto">
+    <main className="relative min-h-0 flex-1 overflow-y-auto">
       <p className="mx-auto max-w-3xl px-4 py-10 text-slate-700 dark:text-slate-300">{children}</p>
     </main>
   );

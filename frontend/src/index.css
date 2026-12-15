@@ -3,6 +3,18 @@
 /* Dark mode follows the "dark" class on <html> (set by ThemeContext), not only the system setting. */
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* The page behind the app shows when a phone's address bar or keyboard changes
+   the height, or when scrolling past the end. Give it the app's background, so
+   it is never a white strip in dark mode. color-scheme also makes the browser's
+   own scrollbars and overscroll area dark. */
+html {
+  background-color: var(--color-white);
+}
+html.dark {
+  background-color: var(--color-slate-950);
+  color-scheme: dark;
+}
+
 /* Answers are Markdown. Tailwind removes default list and paragraph styles, so add them back here. */
 .markdown p,
 .markdown ul,

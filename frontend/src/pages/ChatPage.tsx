@@ -137,7 +137,7 @@ export default function ChatPage() {
 
   return (
     <main className="flex min-h-0 flex-1 flex-col">
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="relative min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-3xl px-4 py-6">
           {messages.length === 0 ? (
             <div className="space-y-6">
@@ -162,7 +162,7 @@ export default function ChatPage() {
       </div>
 
       <div className="border-t border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950">
-        <div className="mx-auto w-full max-w-3xl px-4 pt-3">
+        <div className="mx-auto w-full max-w-3xl px-4 py-3">
           {isWaking && (
             <p
               role="status"

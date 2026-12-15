@@ -285,7 +285,7 @@ function IngestionLogList({ logs }: { logs: IngestionLog[] }) {
       {logs.length === 0 ? (
         <p className="text-sm text-slate-500 dark:text-slate-400">No runs yet.</p>
       ) : (
-        <ul className="max-h-80 space-y-2 overflow-y-auto text-sm">
+        <ul className="relative max-h-80 space-y-2 overflow-y-auto text-sm">
           {logs.map((log) => (
             <li key={log.id} className="border-t border-slate-100 pt-2 first:border-t-0 first:pt-0 dark:border-slate-800">
               <div className="flex flex-wrap gap-x-2">
@@ -344,7 +344,7 @@ function ChunksDialog({ document, onClose }: { document: AdminDocument; onClose:
           Close
         </button>
       </div>
-      <div className="max-h-[70vh] space-y-3 overflow-y-auto p-4 text-sm">
+      <div className="relative max-h-[70vh] space-y-3 overflow-y-auto p-4 text-sm">
         {error && <p role="alert" className="text-red-700 dark:text-red-400">{error}</p>}
         {!chunks && !error && <p className="text-slate-500">Loading…</p>}
         {chunks?.map((chunk) => (

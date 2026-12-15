@@ -32,7 +32,7 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="min-h-0 flex-1 overflow-y-auto">
+    <main className="relative min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto w-full max-w-sm px-4 py-10">
         <h1 className="text-2xl font-semibold">Staff login</h1>
         <p className="mb-6 mt-1 text-sm text-slate-600 dark:text-slate-400">
