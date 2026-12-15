@@ -7,9 +7,13 @@ problems for invalid input, status 422).
 
 ## Health
 
-`GET /api/health` → 200 `{"status": "ok" | "indexing", "database": {...}, "vector_store": {"status": "ok", "detail": "1047 chunks indexed"}}`.
-`indexing` means the index is being filled (for example after a restart); the
-API works, but some answers may be missing until it finishes. 503 with
+`GET /api/health` → 200 `{"status": "ok" | "starting" | "indexing", "database": {...}, "vector_store": {"status": "ok", "detail": "1039 chunks indexed"}}`.
+`starting` means the index is being restored from Postgres after a restart
+(about 90 s on Render's free server); both chat routes answer 503 "The
+assistant is starting up" until it finishes, and the website shows "Waking up
+the assistant" and waits for `ok`. `indexing` means documents are being
+(re)indexed, for example after an admin's upload; the API works, but answers
+from those documents may be missing until it finishes. 503 with
 `"status": "degraded"` if the database or Chroma cannot be reached.
 
 ## Chat (no login)
@@ -46,7 +50,9 @@ the last token.
 
 Same body; returns the whole answer at once (used by the evaluation script):
 `{"session_id", "message_id", "answer", "sources", "was_refusal"}`. Errors:
-404 unknown session, 503 busy or daily limit, 500 other.
+404 unknown session, 503 busy, daily limit or starting up (see Health), 500 other.
+`POST /api/chat/stream` also answers 503 "starting up" (a plain JSON error,
+before any event) while the index is being restored.
 
 ## Feedback (no login)
 

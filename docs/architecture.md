@@ -87,8 +87,19 @@ admin accounts can log in.
 
 - **Render wipes its disk** on restart and wake-up, which deletes Chroma. On
   startup, an empty index is refilled from the vectors saved in Postgres, in a
-  background thread, in a few seconds, with no embedding calls.
-  `/api/health` reports `indexing` meanwhile.
+  background thread, with no embedding calls (a few seconds locally, about
+  90 s on Render's 0.1 CPU). Meanwhile `/api/health` reports `starting` and
+  chat answers 503 "starting up", so no answer comes from a half-filled index
+  (it could be wrong, and would be cached).
+- **Render sleeps** after about 15 idle minutes and takes about a minute to
+  wake. The chat page calls `/api/health` as soon as it opens, so the server
+  wakes while the visitor is still typing; if that is slow, or the status is
+  `starting`, it shows "Waking up the assistant…" and checks again every 3 s.
+  A question sent meanwhile waits and is then sent by itself
+  (`frontend/src/services/wakeUp.ts`). The check is repeated before a question
+  only if the server hasn't answered for 5 minutes. No keep-alive ping: it
+  would use most of Render's free monthly hours and can't stop Render's own
+  restarts.
 - **Gemini's free quota** (1000 embeddings a day) is protected by embedding
   only new or changed documents, embedding in small batches with pauses, and
   retrying 429 and 503 errors with backoff. A used-up daily quota gives a clear
@@ -115,3 +126,5 @@ admin accounts can log in.
 | 14 Dec 2026 | Web section titles start with the page title, not the `<h1>` | The Contact Us page's `<h1>` is a form slogan, so its address was filed under "Sending a message…". Helps Gemini a little; the campus question still misses locally (see `docs/evaluation.md`). |
 | 14 Dec 2026 | Old FAQ majors list and an empty "- AUPP Scholarships" line skipped | Both outranked the current program lists, so "What programs does AUPP offer?" listed only the MBA among master's degrees. |
 | 14 Dec 2026 | In-memory answer cache for repeated first questions (same Cambodian day) | The free tier allows about 500 answers a day; reusing answers to popular questions stretches it at no cost. In memory rather than a table: simplest, and a restart (e.g. a deploy with a new prompt) can never serve old answers. |
+| 15 Dec 2026 | Chat waits for the index restore ("starting", 503); website shows "Waking up" | On Render the restore takes about 90 s; questions in that time were searched in a half-filled index, and a wrong answer could be cached for the day. Visitors also saw only typing dots during the one-minute wake-up. |
+| 15 Dec 2026 | pdfplumber pages closed after reading | The 11 MB handbook took the process from about 130 MB to 345 MB and crashed Render's 512 MB server once; with each page freed the peak is 197 MB. |

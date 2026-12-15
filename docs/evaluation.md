@@ -163,13 +163,40 @@ one in the API), and filling Neon used 931 of the day's 1000. A first attempt
 the same day stopped at question 31 on the daily quota; since then
 `run_eval.py` stops cleanly and still saves the questions it finished.
 
+### Full evaluation with Gemini on Render (15 December 2026)
+
+Setup: the deployed site. Embeddings `gemini-embedding-001`, answers
+`gemini-3.5-flash-lite`, 113 documents / 1039 chunks (112 seed sources plus
+the uploaded `AUPP-Student-Handbook-2026` PDF, 108 chunks),
+`RETRIEVAL_MAX_DISTANCE=0.5`. Answers came from Render
+(`https://aupp-assistant-api.onrender.com`), with an empty answer cache (no
+chats since the last restart); retrieval ran locally on a copy of the same
+Gemini vectors, made with `bash eval/run_gemini_eval.sh`.
+
+| Metric | Result |
+|---|---|
+| Retrieval hit rate | 33/34 (97%) |
+| Answer keyword match | 33/34 (97%) |
+| Refusal accuracy | 41/41 (100%) |
+| Average latency | 4.61 s |
+
+CSV: `backend/eval/results/eval-20261215-152537.csv`.
+
+Compared with the best local run (94% / 94% / 98%), Gemini retrieves better:
+the campus address (0.229), the placement test, "next semester" and
+cybersecurity questions all pass. The only miss is the courses-per-semester
+question (see below). Latency is higher than locally (about 1 s) because
+Render's free server has 0.1 CPU and each question makes two calls to Gemini
+(one embedding, one answer). The uploaded handbook did not push any other
+answer out of the top 5.
+
 ### Misses, and why
 
 | Question | What happened | Cause |
 |---|---|---|
 | What does the AUPP English Placement Test include? | Answered, but without "essay" | The top 5 chunks were FAQ entries about the test, not the page listing its parts. |
 | Where is the AUPP campus? | Refused | Two causes. (1) The Contact Us page's `<h1>` is a form slogan, so the address section was titled "Sending a message and we'll get back to you soon. > Campus Location". **Changed 14 Dec 2026:** section titles now start with the page title ("Contact Us > Campus Location"). (2) The main cause, not fixed: AUPP gives the address only as a bare line ("#278H, Street 201R, … Russey Keo"), never in a sentence such as "the campus is located at", and the embeddings don't match a street address to "Where is the campus?". Distance of the address chunk: local model 0.454 → 0.432 with the new title (the 5th chunk is at about 0.21, so still far out); Gemini 0.250 → 0.237, about 5th in the partial Gemini index, so borderline. **Checked with Gemini (full index, 14 Dec 2026): answered correctly** (see above). Keyword search (BM25) next to the vector search would find it, but is outside the brief. |
-| How many courses do bachelor's students take each semester? | Answered without "5 courses" / "15 credits" | The FAQ chunk that answers it ranks 5th or 6th (0.277–0.278, a tie with the 5th chunk), so it is in the top 5 in some runs and not others; the tuition-table note is further away (0.338). |
+| How many courses do bachelor's students take each semester? | Answered without "5 courses" / "15 credits" | The FAQ chunk that answers it ranks 5th or 6th (0.277–0.278, a tie with the 5th chunk), so it is in the top 5 in some runs and not others; the tuition-table note is further away (0.338). **Also the only miss with Gemini on Render (15 Dec 2026)**: closest chunk 0.267, but not the one with the answer. |
 | Does AUPP have a bachelor's degree in cybersecurity? | Refused | First thought to be an over-cautious model, but the program page was not in the top 5 (the "hit" was only the word in the Faculty of Digital Technologies blurb). Three out-of-date AUPP degree lists without cybersecurity ranked first, with both the local model and Gemini, so the model correctly found no answer. **Fixed 14 Dec 2026:** the out-of-date page was removed from `seed_sources.py` and the policies page's old degree-list paragraphs are skipped (`skip_paragraphs`, `tests/test_skip_paragraphs.py`). |
 | What will the weather be in Phnom Penh tomorrow? (should refuse) | Counted as answered | The model declined politely ("I can only answer AUPP questions [4]") but added a citation, so the app did not treat it as a refusal and showed sources under it. **Fixed 14 Dec 2026:** prompt rule 4 now gives a fixed reply, which `is_refusal()` recognises even with a citation (`tests/test_refusal.py`). |
 
@@ -202,25 +229,56 @@ answerable question was refused by the threshold in either run; the small
 differences in the other numbers come from the model's answers varying
 between runs (and one Gemini overload error in the first run).
 
-Distances depend on the embedding model, so Gemini needs its own value. The
-default 0.5 is only a starting point. **After deploying**, tune it for Gemini:
+Distances depend on the embedding model, so Gemini needs its own value. With
+Gemini on Render (15 December 2026, 1039 chunks), the closest-chunk distances
+were:
 
-1. In a terminal, point the backend at the deployed setup: `DATABASE_URL`
-   (Neon), `EMBEDDING_PROVIDER=gemini`, `EMBEDDING_MODEL=gemini-embedding-001`,
-   `CHROMA_COLLECTION=aupp_docs`, `CHROMA_DIR=data/chroma-neon` (see
-   `docs/deployment.md`, step 2, which fills that folder).
-2. Run `python -m eval.run_eval --api-url https://<your-service>.onrender.com`.
-   The answers come from the live site; retrieval runs locally with the same
-   Gemini vectors. It uses about 82 embeddings (two per question: one here,
-   one in the API); if the daily quota runs out, it stops and saves what it finished.
+- answerable questions: 0.154 to 0.326
+- should-refuse questions: 0.266 to 0.418 (fish amok 0.418, FIFA 0.415, capital
+  of France 0.395, Python code 0.387, "my GPA" 0.375, weather 0.359, other
+  university's tuition 0.266)
+
+Again the groups overlap, through the other university's tuition. The choices
+compared:
+
+| Value | Margin above the furthest answerable question | Should-refuse questions refused without an LLM call |
+|---|---|---|
+| 0.35 | 0.024 | 6 of 7 |
+| **0.40** | **0.074** | 2 of 7 |
+| 0.5 (the old default) | 0.174 | 0 of 7 |
+
+**0.40** was chosen for Gemini, for the same reason as for the local model: no
+answerable question comes near it, so a real AUPP question worded a little
+differently is not refused by mistake. A refusal by the threshold only saves
+one LLM call, and the LLM refused all seven should-refuse questions itself in
+this run; wrongly refusing a real question costs more than that call. 0.35
+would save more calls, but with a margin of only 0.024. Set in `render.yaml`
+and in Render's environment.
+
+To re-tune it for Gemini (after changing models, or after adding many
+documents):
+
+1. Create `backend/neon.env` (gitignored) with one line,
+   `DATABASE_URL=postgresql+psycopg://USER:PASSWORD@HOST/neondb?sslmode=require`,
+   and restart the Render service (this empties its answer cache).
+2. From `backend/`, run `bash eval/run_gemini_eval.sh` (extra arguments go to
+   `run_eval`; `API_URL=...` changes the address). It sets the same Gemini
+   settings as `render.yaml`, checks that Render is healthy, copies the
+   deployed index from Neon into `data/chroma-eval/` with
+   `python -m eval.restore_local_index` (saved vectors, no embedding calls),
+   stops if that copy and Render have different chunk counts, then runs
+   `run_eval` against Render. The answers come from the live site; retrieval
+   runs locally with the same Gemini vectors. It uses about 82 embeddings (two
+   per question: one here, one in the API); if the daily quota runs out, it
+   stops and saves what it finished.
 3. Read the "RETRIEVAL_MAX_DISTANCE" section of the output, choose a value
-   above the furthest answerable question, set it in Render's environment, and
-   record the run here.
+   above the furthest answerable question, set it in `render.yaml` and in
+   Render's environment, and record the run here.
 
 ## Tests
 
-`pytest` (from `backend/`, PostgreSQL running) runs 63 tests in a few seconds:
+`pytest` (from `backend/`, PostgreSQL running) runs 69 tests in a few seconds:
 the cleaner, the chunker, the threshold refusal (the LLM is replaced by a fake,
 so no API calls), the retry of busy errors, and the auth guard on every admin
-route. Database tests run inside a transaction that is rolled back, so they
+route, and the cold start (chat waits while the index is restored). Database tests run inside a transaction that is rolled back, so they
 leave nothing behind.

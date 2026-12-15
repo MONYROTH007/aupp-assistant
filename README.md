@@ -307,6 +307,6 @@ embedding model has its own Chroma collection, so you can switch back to Gemini
 by restoring the old values without rebuilding the Gemini index. The first
 question after a server start takes a few seconds while the model loads.
 
-`RETRIEVAL_MAX_DISTANCE` depends on the model: 0.40 for this local model (tuned
-with the evaluation script), 0.5 as the starting value for Gemini. Re-check it with
+`RETRIEVAL_MAX_DISTANCE` depends on the model. Tuned with the evaluation script, it
+is 0.40 for this local model and 0.40 for Gemini (15 December 2026). Re-check it with
 `python -m eval.run_eval` whenever you change model (see `docs/evaluation.md`).

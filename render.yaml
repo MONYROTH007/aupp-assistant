@@ -37,4 +37,4 @@ services:
       - key: CHROMA_COLLECTION
         value: aupp_docs
       - key: RETRIEVAL_MAX_DISTANCE
-        value: "0.5" # re-tune with eval/run_eval.py once deployed (docs/evaluation.md)
+        value: "0.40" # tuned for Gemini on 15 Dec 2026 with eval/run_gemini_eval.sh (docs/evaluation.md)

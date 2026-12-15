@@ -15,6 +15,7 @@ venv/
 data/chroma/*
 !data/chroma/.gitkeep
 data/chroma-neon/
+data/chroma-eval/
 data/uploads/
 
 # Node

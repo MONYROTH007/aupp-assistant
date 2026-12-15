@@ -134,7 +134,8 @@ would share one limit (they all arrive from Render's proxy).
   the documents as *indexed*.
 - In Render, use **Manual Deploy → Restart service**, then reload `/api/health`
   a few times: `indexing` for a few seconds, then `ok` with the same chunk count.
-- Tune `RETRIEVAL_MAX_DISTANCE` for Gemini: see `docs/evaluation.md`.
+- `RETRIEVAL_MAX_DISTANCE` is 0.40 for Gemini (tuned 15 Dec 2026). Re-check it after
+  changing models or adding many documents: see `docs/evaluation.md`.
 
 ## Adding the chatbot to the AUPP website
 
