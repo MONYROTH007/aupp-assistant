@@ -64,8 +64,14 @@ def extract_pdf_sections(pdf_bytes: bytes, document_title: str) -> list[Section]
         pdf = pdfplumber.open(io.BytesIO(pdf_bytes), laparams=LAYOUT_PARAMS)
     except Exception as exc:  # pdfplumber raises several different types
         raise PdfError(f"Could not open the PDF: {type(exc).__name__}") from exc
+    pages = []
     with pdf:
-        pages = [_read_page(page) for page in pdf.pages]
+        for page in pdf.pages:
+            pages.append(_read_page(page))
+            # Free the page's parsed layout now. pdfplumber otherwise keeps every
+            # page until the end: an 11 MB handbook then needed over 200 MB extra,
+            # which crashed Render's 512 MB server.
+            page.close()
 
     if not any(pages):
         raise PdfError("The PDF has no extractable text (it may be a scanned image)")
