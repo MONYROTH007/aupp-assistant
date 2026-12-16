@@ -19,7 +19,8 @@ def ping() -> dict[str, str]:
     return {"status": "ok"}
 
 
-@router.get("/health", response_model=HealthResponse)
+# HEAD too: free uptime monitors may send HEAD, which otherwise gets a 405.
+@router.api_route("/health", methods=["GET", "HEAD"], response_model=HealthResponse)
 def health(response: Response, db: Session = Depends(get_db)) -> HealthResponse:
     """Check that PostgreSQL and Chroma are reachable. Returns 503 if either fails.
 
