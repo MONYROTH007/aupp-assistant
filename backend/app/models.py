@@ -40,6 +40,15 @@ class MessageRole(str, enum.Enum):
     assistant = "assistant"
 
 
+class MessageIntent(str, enum.Enum):
+    """Replies made without the LLM (services/intents.py), marked so analytics can count them."""
+
+    greeting = "greeting"
+    thanks = "thanks"
+    goodbye = "goodbye"
+    about_assistant = "about_assistant"  # "who are you", "is this accurate", "how up to date"…
+
+
 class FeedbackRating(str, enum.Enum):
     helpful = "helpful"
     not_helpful = "not_helpful"
@@ -129,6 +138,9 @@ class ChatMessage(Base):
     # List of {"title", "url", "page_number", "section_title"} for assistant answers.
     sources: Mapped[list[dict]] = mapped_column(JSONB, default=list)
     was_refusal: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Set on replies made without the LLM (small talk, questions about the
+    # assistant); NULL for ordinary answers and for questions.
+    intent: Mapped[MessageIntent | None] = mapped_column(_enum(MessageIntent, "message_intent"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     session: Mapped[ChatSession] = relationship(back_populates="messages")

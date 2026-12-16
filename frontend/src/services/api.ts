@@ -92,7 +92,10 @@ export interface StreamHandlers {
   onSession: (sessionId: string) => void;
   onToken: (token: string) => void;
   onSources: (sources: Source[]) => void;
-  onDone: (messageId: string) => void;
+  /** Only after small talk or a refusal: three questions to offer. */
+  onSuggestions: (questions: string[]) => void;
+  /** `intent` is set for replies made without the LLM (small talk, questions about the assistant). */
+  onDone: (messageId: string, intent: string | null) => void;
 }
 
 /**
@@ -146,8 +149,9 @@ export async function streamChat(
         if (event === "session") handlers.onSession(data.session_id);
         else if (event === "token") handlers.onToken(data.token);
         else if (event === "sources") handlers.onSources(data.sources);
+        else if (event === "suggestions") handlers.onSuggestions(data.suggestions);
         else if (event === "done") {
-          handlers.onDone(data.message_id);
+          handlers.onDone(data.message_id, data.intent ?? null);
           finished = true;
         } else if (event === "error") throw new ApiError(data.message);
       }

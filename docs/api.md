@@ -38,20 +38,49 @@ data: {"token": "Based on the available AUPP information, "}
 event: sources
 data: {"sources": [{"title": "...", "url": "...", "page_number": null, "section_title": "..."}]}
 
+event: suggestions               (only after small talk or a refusal)
+data: {"suggestions": ["How much is tuition per year?", "...", "..."]}
+
 event: done
-data: {"message_id": "..."}
+data: {"message_id": "...", "intent": null}   (intent: see below)
 ```
 
 On failure a single `event: error` with `{"message": "..."}` is sent instead,
 and the stream ends. Messages: assistant busy (rate limit or overload), daily
 limit reached, conversation not found, or a generic error. A refusal arrives as
-ordinary tokens with an empty `sources` list. The answer is saved only after
+ordinary tokens with an empty `sources` list, followed by `suggestions` (three
+start-screen questions, no LLM call). When nothing retrieved is close enough,
+the text is the fixed refusal plus a link to AUPP's Contact Us page (from
+`seed_sources.py`): `rag_service.HELPFUL_REFUSAL_TEXT`. It still starts with the
+refusal text, so `is_refusal()`, analytics and the evaluation count it as before. The answer is saved only after
 the last token.
+
+Small talk (the whole message is a greeting, thanks or goodbye, e.g. "Hi!",
+"thank you so much", "ok bye", or Khmer សួស្តី / អរគុណ / លាហើយ) gets a fixed
+reply without the embedding API or the LLM: the reply as tokens, empty
+`sources`, then `suggestions` with three of the six start-screen questions.
+Detection: `services/intents.py`. It is saved like any answer, never a refusal.
+
+Questions about the assistant itself (the whole message, e.g. "Who are you?",
+"What can you do?", "Is this accurate?", "Where does your information come
+from?", "How up to date is this?") also get a reply without the embedding API or
+the LLM, built in `services/assistant_info.py` from real data: the number of
+indexed documents (web pages / PDFs), the most recent `last_indexed_at`, the
+latest Gemini evaluation (constant `EVAL`, with its date), and the limitations
+(English only, may be wrong, check important details with AUPP). No sources, no
+suggestions, never a refusal.
+
+Both kinds of reply are saved with `chat_messages.intent` set (`greeting`,
+`thanks`, `goodbye` or `about_assistant`; NULL for ordinary answers and for
+questions), so analytics can count them, e.g.
+`SELECT intent, count(*) FROM chat_messages WHERE intent IS NOT NULL GROUP BY intent`.
 
 ### `POST /api/chat`
 
 Same body; returns the whole answer at once (used by the evaluation script):
-`{"session_id", "message_id", "answer", "sources", "was_refusal"}`. Errors:
+`{"session_id", "message_id", "answer", "sources", "was_refusal", "suggestions", "intent"}`
+(`suggestions` is empty except after small talk or a refusal; `intent` is set only
+for replies made without the LLM). Errors:
 404 unknown session, 503 busy, daily limit or starting up (see Health), 500 other.
 `POST /api/chat/stream` also answers 503 "starting up" (a plain JSON error,
 before any event) while the index is being restored.
@@ -66,6 +95,8 @@ One rating per answer: rating again updates it. 404 if the id is not an assistan
 `POST /api/auth/login` with `{"email", "password"}` → `{"access_token", "token_type": "bearer", "user": {"id", "email", "full_name", "role"}}`.
 401 wrong email or password (same message for both); 403 if the account is not
 an admin. The token expires after `ACCESS_TOKEN_EXPIRE_MINUTES` (default 24 h).
+Rate limit: `LOGIN_RATE_LIMIT` (default 5 per minute per IP, every attempt counted), then
+429 `"Too many login attempts. Please wait a minute and try again."`.
 Send it as `Authorization: Bearer <token>`.
 
 `GET /api/auth/me` → the logged-in user; 401 without a valid token.

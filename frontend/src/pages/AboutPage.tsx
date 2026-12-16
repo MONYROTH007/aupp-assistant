@@ -42,13 +42,6 @@ export default function AboutPage() {
             Ask a question
           </Link>
         </p>
-
-        <p className="border-t border-slate-200 pt-4 text-sm text-slate-500 dark:border-slate-800 dark:text-slate-400">
-          AUPP staff:{" "}
-          <Link to="/admin" className="underline">
-            staff login
-          </Link>
-        </p>
       </div>
     </main>
   );

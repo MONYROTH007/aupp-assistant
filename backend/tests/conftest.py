@@ -11,6 +11,7 @@ import pytest
 from sqlalchemy.orm import Session
 
 from app.database import engine
+from app.dependencies import limiter
 from app.services import answer_cache
 
 
@@ -20,6 +21,15 @@ def empty_answer_cache() -> Iterator[None]:
     answer_cache.clear()
     yield
     answer_cache.clear()
+
+
+@pytest.fixture(autouse=True)
+def fresh_rate_limits() -> Iterator[None]:
+    """Every test starts with no requests counted, so rate limits (login 5/minute)
+    never block a test because of requests made by earlier tests."""
+    limiter.reset()
+    yield
+    limiter.reset()
 
 
 @pytest.fixture

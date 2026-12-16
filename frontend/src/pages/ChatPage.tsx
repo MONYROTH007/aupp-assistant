@@ -71,7 +71,8 @@ export default function ChatPage() {
     );
   }
 
-  async function ask(question: string) {
+  /** `session`: the server conversation to continue (null starts a new one). */
+  async function ask(question: string, session: string | null = sessionId) {
     const assistantId = crypto.randomUUID();
     setMessages((current) => [
       ...current,
@@ -88,14 +89,15 @@ export default function ChatPage() {
       if (controller.signal.aborted) return; // "New chat" was pressed while waiting
       await streamChat(
         question,
-        sessionId,
+        session,
         {
           onSession: setSessionId,
           onToken: (token) => updateAssistant(assistantId, (message) => ({ content: message.content + token })),
           onSources: (sources) => updateAssistant(assistantId, () => ({ sources })),
-          onDone: (messageId) => {
+          onSuggestions: (suggestions) => updateAssistant(assistantId, () => ({ suggestions })),
+          onDone: (messageId, intent) => {
             lastAwakeRef.current = Date.now();
-            updateAssistant(assistantId, () => ({ status: "done", messageId }));
+            updateAssistant(assistantId, () => ({ status: "done", messageId, intent }));
           },
         },
         controller.signal,
@@ -114,10 +116,30 @@ export default function ChatPage() {
     }
   }
 
-  function send(question: string) {
-    setMessages((current) => [...current, { id: crypto.randomUUID(), role: "user", content: question }]);
-    ask(question);
+  function send(question: string, session: string | null = sessionId) {
+    setMessages((current) => [
+      ...current,
+      { id: crypto.randomUUID(), role: "user", content: question, sentAt: new Date().toISOString() },
+    ]);
+    ask(question, session);
   }
+
+  /**
+   * Replace the latest question (and its answer) with the edited one, and ask it.
+   * The server keeps the earlier version in the conversation it remembers, so
+   * the edited first question starts a new conversation: then nothing old is
+   * left in what the assistant sees.
+   */
+  function editQuestion(messageId: string, question: string) {
+    const index = messages.findIndex((message) => message.id === messageId);
+    if (index === -1 || isStreaming) return;
+    const isFirstQuestion = !messages.slice(0, index).some((message) => message.role === "user");
+    setMessages((current) => current.slice(0, index));
+    send(question, isFirstQuestion ? null : sessionId);
+  }
+
+  // Only the latest question can be edited.
+  const latestQuestionId = messages.filter((message) => message.role === "user").at(-1)?.id;
 
   /** Ask the failed question again, replacing the failed answer (the question bubble stays). */
   function retry(assistantId: string) {
@@ -153,7 +175,15 @@ export default function ChatPage() {
           ) : (
             <div role="log" aria-label="Conversation" aria-busy={isStreaming} className="space-y-4">
               {messages.map((message) => (
-                <MessageBubble key={message.id} message={message} onRetry={retry} retryDisabled={isStreaming} />
+                <MessageBubble
+                  key={message.id}
+                  message={message}
+                  onRetry={retry}
+                  retryDisabled={isStreaming}
+                  canEdit={!isStreaming && message.id === latestQuestionId}
+                  onEdit={editQuestion}
+                  onAsk={send}
+                />
               ))}
             </div>
           )}

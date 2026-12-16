@@ -1,10 +1,14 @@
 """The chat pipeline for one question.
 
-    start_turn:     save the question, reuse a cached answer if the same first
-                    question was answered today, otherwise retrieve chunks,
-                    apply the distance threshold, and build the prompt.
+    start_turn:     save the question; give a fixed reply to small talk
+                    (greetings, thanks, goodbyes) and to questions about the
+                    assistant itself (no embedding, no LLM); reuse a cached answer if the
+                    same first question was answered today; otherwise retrieve
+                    chunks, apply the distance threshold, and build the prompt.
     (the caller asks the LLM with get_llm().generate or stream_answer)
     answer_sources: the sources to show under the answer (none for a refusal).
+    suggestions_for: questions to offer under the reply (after small talk or
+                    a refusal).
     finish_turn:    save the answer with its sources (and cache it).
 
 Splitting it this way lets the non-streaming (POST /api/chat) and the
@@ -14,7 +18,7 @@ streaming (POST /api/chat/stream) endpoints share the same logic.
 import re
 import uuid
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
@@ -22,16 +26,31 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.models import ChatMessage, ChatSession, MessageRole
+from app.models import ChatMessage, ChatSession, MessageIntent, MessageRole
 from app.schemas import ChatResponse, Source
 from app.services import answer_cache
 from app.services.dates import today_in_cambodia
+from app.services.assistant_info import about_reply
+from app.services.intents import about_topic, answered_without_llm, detect_small_talk, pick_suggestions
 from app.services.llm import get_llm
+from app.seed_sources import SEED_SOURCES
 from app.services.retriever import RetrievedChunk, retrieve
 
 REFUSAL_TEXT = (
     "I could not find a reliable answer in the available AUPP information. "
     "Please check the official AUPP website or contact the relevant AUPP office."
+)
+
+# AUPP's general contact page, from the seed sources (so it is a page we index).
+CONTACT_URL = next(source.url for source in SEED_SOURCES if source.title == "Contact Us")
+
+# The reply when nothing retrieved is close enough (agreed 16 Dec 2026): the
+# fixed refusal, then where to get help; three suggested questions follow as
+# buttons. Fixed text, no LLM call, so it can't state AUPP facts, and it starts
+# with REFUSAL_TEXT, so is_refusal() still recognises it.
+HELPFUL_REFUSAL_TEXT = (
+    f"{REFUSAL_TEXT}\n\n"
+    f"For help, you can [contact AUPP]({CONTACT_URL}). Or try one of these questions:"
 )
 
 # The fixed reply to questions that are not about AUPP (rule 4). A fixed text,
@@ -75,15 +94,23 @@ class PreparedTurn:
     # The question, if this turn's answer may be cached (first question of a
     # conversation, answered by the LLM). None otherwise.
     question_to_cache: str | None = None
+    # A reply made without the embedding API or the LLM (small talk, or a
+    # question about the assistant itself), and its mark for analytics.
+    fixed_reply: str | None = None
+    intent: MessageIntent | None = None
+    # Questions to offer under the reply (after small talk).
+    suggestions: list[str] = field(default_factory=list)
 
 
 def answer_question(db: Session, question: str, session_id: uuid.UUID | None) -> ChatResponse:
     """The whole pipeline without streaming (used by POST /api/chat)."""
     turn = start_turn(db, question, session_id)
-    if turn.cached_answer is not None:
+    if turn.fixed_reply is not None:
+        answer = turn.fixed_reply
+    elif turn.cached_answer is not None:
         answer = turn.cached_answer
     elif turn.prompt is None:
-        answer = REFUSAL_TEXT
+        answer = HELPFUL_REFUSAL_TEXT
     else:
         answer = get_llm().generate(turn.prompt)
     message = finish_turn(db, turn, answer)
@@ -93,6 +120,8 @@ def answer_question(db: Session, question: str, session_id: uuid.UUID | None) ->
         answer=message.content,
         sources=[Source(**source) for source in message.sources],
         was_refusal=message.was_refusal,
+        suggestions=suggestions_for(turn, message.content),
+        intent=message.intent.value if message.intent else None,
     )
 
 
@@ -102,14 +131,37 @@ def start_turn(db: Session, question: str, session_id: uuid.UUID | None) -> Prep
     db.add(ChatMessage(session_id=session.id, role=MessageRole.user, content=question))
     db.commit()
 
+    # Checked before anything else, so these never use the quotas.
+    if small_talk := detect_small_talk(question):
+        return PreparedTurn(
+            session=session,
+            prompt=None,
+            sources=[],
+            fixed_reply=small_talk.reply,
+            intent=MessageIntent(small_talk.intent),
+            suggestions=small_talk.suggestions,
+        )
+    if topic := about_topic(question):
+        return PreparedTurn(
+            session=session,
+            prompt=None,
+            sources=[],
+            fixed_reply=about_reply(db, topic),
+            intent=MessageIntent.about_assistant,
+        )
+
     # A follow-up depends on the earlier messages, so only a first question
-    # can reuse (or be stored as) a cached answer.
-    is_first_question = not history
+    # can reuse (or be stored as) a cached answer. Small talk before it
+    # ("Hi!" or "Who are you?", then a question) doesn't count as an earlier question.
+    is_first_question = all(
+        message.role != MessageRole.user or answered_without_llm(message.content) for message in history
+    )
     if is_first_question and (cached := answer_cache.get(question)):
         return PreparedTurn(session=session, prompt=None, sources=cached.sources, cached_answer=cached.answer)
 
     chunks = retrieve(question)
     if not chunks or chunks[0].distance > get_settings().retrieval_max_distance:
+        # Refused without the LLM: HELPFUL_REFUSAL_TEXT (see stream_answer).
         return PreparedTurn(session=session, prompt=None, sources=[])
     return PreparedTurn(
         session=session,
@@ -123,17 +175,30 @@ def stream_answer(turn: PreparedTurn) -> Iterator[str]:
     """Yield the answer in pieces: from the LLM, or a cached answer or the
     refusal text word by word (sent like any other answer, so the frontend
     needs no special case)."""
-    if turn.cached_answer is not None:
+    if turn.fixed_reply is not None:
+        yield from re.findall(r"\S+\s*", turn.fixed_reply)
+    elif turn.cached_answer is not None:
         yield from re.findall(r"\S+\s*", turn.cached_answer)
     elif turn.prompt is None:
-        yield from re.findall(r"\S+\s*", REFUSAL_TEXT)
+        yield from re.findall(r"\S+\s*", HELPFUL_REFUSAL_TEXT)
     else:
         yield from get_llm().stream(turn.prompt)
 
 
 def was_refused(turn: PreparedTurn, answer: str) -> bool:
+    if turn.fixed_reply is not None:
+        return False  # a reply, not a refusal: it doesn't count towards the refusal rate
     refused_without_llm = turn.prompt is None and turn.cached_answer is None
     return refused_without_llm or is_refusal(answer)
+
+
+def suggestions_for(turn: PreparedTurn, answer: str) -> list[str]:
+    """Questions to offer under the reply: after small talk, and after any
+    refusal (the fixed one, or the LLM's refusal or off-topic reply), so a
+    refusal is never a dead end. No LLM call: picked from SUGGESTED_QUESTIONS."""
+    if turn.suggestions:
+        return turn.suggestions
+    return pick_suggestions() if was_refused(turn, answer) else []
 
 
 def answer_sources(turn: PreparedTurn, answer: str) -> list[Source]:
@@ -148,6 +213,7 @@ def finish_turn(db: Session, turn: PreparedTurn, answer: str) -> ChatMessage:
         content=answer,
         sources=[source.model_dump() for source in answer_sources(turn, answer)],
         was_refusal=was_refused(turn, answer),
+        intent=turn.intent,
     )
     db.add(message)
     turn.session.updated_at = func.now()

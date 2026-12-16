@@ -81,8 +81,8 @@ The website has:
   anyone can use it without logging in. The current conversation is kept in the
   browser tab: it survives a reload and is cleared when the tab closes or on
   New chat (good for shared campus computers).
-- **Admin dashboard** (`/admin`, with a "Staff login" form in front of it; also
-  linked at the bottom of the About page; admins only):
+- **Admin dashboard** (`/admin`, with a "Staff login" form in front of it; not
+  linked from the site, so staff open it by its address; admins only):
   - *Analytics & feedback:* questions asked, refusal rate, helpful ratio,
     questions per day for the last 30 days, the top 20 questions, and the latest
     ratings with their question and answer.

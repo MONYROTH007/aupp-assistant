@@ -70,6 +70,8 @@ class Settings(BaseSettings):
 
     # Limits
     chat_rate_limit: str = "20/minute"
+    # Staff login attempts per visitor (IP), against password guessing.
+    login_rate_limit: str = "5/minute"
     max_upload_mb: int = 20
 
     @property

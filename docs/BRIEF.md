@@ -174,7 +174,7 @@ The first admin is created by a CLI script: `python -m app.scripts.create_admin 
 3. **Admin dashboard:** documents table with status, version and last-indexed date; PDF upload; refresh button; ingestion log; top questions; feedback list; delete with a confirm step.
 4. **About:** says answers come from official AUPP sources, can be wrong, and that important details should be checked with AUPP. Also says questions are processed by a third-party AI service (Google Gemini) and that users shouldn't enter personal information.
 
-> **Updated 11 December 2026 (staff-only login):** no history sidebar and no Register page. The login form is the "Staff login" shown at `/admin` when no admin is logged in, linked from the bottom of the About page; the header shows Admin and Log out only while an admin is logged in.
+> **Updated 11 December 2026 (staff-only login):** no history sidebar and no Register page. The login form is the "Staff login" shown at `/admin` when no admin is logged in, linked from the bottom of the About page (**16 December 2026:** link removed; staff open `/admin` by its address); the header shows Admin and Log out only while an admin is logged in.
 
 UI: mobile-first, responsive, light and dark mode, accessible labels, plain-English errors.
 

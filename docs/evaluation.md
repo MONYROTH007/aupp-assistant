@@ -182,6 +182,10 @@ Gemini vectors, made with `bash eval/run_gemini_eval.sh`.
 
 CSV: `backend/eval/results/eval-20261215-152537.csv`.
 
+**Quoted to visitors (16 Dec 2026):** the chatbot answers "Is this accurate?" with these numbers and
+this date, from the constant `EVAL` in `backend/app/services/assistant_info.py`. After a new run,
+update `EVAL` (and its date) there.
+
 Compared with the best local run (94% / 94% / 98%), Gemini retrieves better:
 the campus address (0.229), the placement test, "next semester" and
 cybersecurity questions all pass. The only miss is the courses-per-semester

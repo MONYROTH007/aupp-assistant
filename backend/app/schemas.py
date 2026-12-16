@@ -71,6 +71,11 @@ class ChatResponse(BaseModel):
     answer: str
     sources: list[Source]
     was_refusal: bool
+    # Three questions to offer after small talk or a refusal; empty otherwise.
+    suggestions: list[str] = []
+    # Set for replies made without the LLM: "greeting", "thanks", "goodbye" or
+    # "about_assistant" (chat_messages.intent). None for answers and refusals.
+    intent: str | None = None
 
 
 # ---------- Feedback ----------

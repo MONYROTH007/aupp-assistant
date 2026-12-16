@@ -3,24 +3,24 @@ import ReactMarkdown from "react-markdown";
 import type { Message } from "../types/chat";
 import FeedbackButtons from "./FeedbackButtons";
 import SourceCards from "./SourceCards";
+import SuggestedQuestions from "./SuggestedQuestions";
 import TypingIndicator from "./TypingIndicator";
+import UserMessageBubble from "./UserMessageBubble";
 
 interface Props {
   message: Message;
   onRetry: (assistantId: string) => void;
   retryDisabled: boolean;
+  /** For questions: whether this one can be edited (the latest, while no answer is arriving). */
+  canEdit: boolean;
+  onEdit: (messageId: string, question: string) => void;
+  /** Asks a suggested question (shown after small talk). */
+  onAsk: (question: string) => void;
 }
 
-export default function MessageBubble({ message, onRetry, retryDisabled }: Props) {
+export default function MessageBubble({ message, onRetry, retryDisabled, canEdit, onEdit, onAsk }: Props) {
   if (message.role === "user") {
-    return (
-      <div className="flex justify-end">
-        <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-sm bg-blue-900 px-4 py-2.5 text-white dark:bg-blue-700">
-          <span className="sr-only">You: </span>
-          {message.content}
-        </div>
-      </div>
-    );
+    return <UserMessageBubble message={message} canEdit={canEdit} onEdit={onEdit} />;
   }
 
   const waitingForFirstToken = message.status === "streaming" && message.content === "";
@@ -65,10 +65,19 @@ export default function MessageBubble({ message, onRetry, retryDisabled }: Props
         {message.status === "done" && (
           <>
             <SourceCards answer={message.content} sources={message.sources} />
-            {message.messageId && <FeedbackButtons messageId={message.messageId} />}
+            {/* After small talk or a refusal: questions to try, so it's never a dead end. */}
+            {message.suggestions?.length ? (
+              <div className="mt-3">
+                <SuggestedQuestions questions={message.suggestions} onPick={onAsk} disabled={retryDisabled} />
+              </div>
+            ) : null}
+            {/* Fixed replies (small talk, questions about the assistant) have nothing to rate;
+                refusals keep feedback, so staff see what visitors couldn't find. */}
+            {message.messageId && !message.intent && <FeedbackButtons messageId={message.messageId} />}
           </>
         )}
       </div>
     </div>
   );
 }
+

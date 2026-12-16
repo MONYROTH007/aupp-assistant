@@ -40,7 +40,10 @@ def test_far_chunks_are_refused_without_calling_the_llm(db, monkeypatch, thresho
     response = rag_service.answer_question(db, "What is the capital of France?", None)
 
     assert response.was_refusal
-    assert response.answer == rag_service.REFUSAL_TEXT
+    # The fixed refusal, then where to get help (agreed 16 Dec 2026), and still a refusal.
+    assert response.answer == rag_service.HELPFUL_REFUSAL_TEXT
+    assert response.answer.startswith(rag_service.REFUSAL_TEXT)
+    assert rag_service.is_refusal(response.answer)
     assert response.sources == []
     assert llm.calls == 0
 

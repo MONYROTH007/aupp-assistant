@@ -13,6 +13,8 @@ export interface UserMessage {
   id: string; // made in the browser, only used as a React key
   role: "user";
   content: string;
+  // When it was sent (ISO 8601), shown on hover. Missing in chats saved before 16 Dec 2026.
+  sentAt?: string;
 }
 
 export interface AssistantMessage {
@@ -24,6 +26,8 @@ export interface AssistantMessage {
   status: "streaming" | "done" | "error";
   error?: string;
   messageId?: string; // the server's id, needed to send feedback
+  suggestions?: string[]; // after small talk or a refusal: questions to offer
+  intent?: string | null; // set for fixed replies (small talk, about the assistant): nothing to rate
 }
 
 export type Message = UserMessage | AssistantMessage;

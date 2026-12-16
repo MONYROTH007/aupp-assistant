@@ -49,7 +49,8 @@ def chat(request: Request, body: ChatRequest, db: Session = Depends(get_db)) -> 
 def chat_stream(request: Request, body: ChatRequest) -> StreamingResponse:
     """Answer one question as server-sent events. No login needed.
 
-    Events, in order: session, token (repeated), sources, done.
+    Events, in order: session, token (repeated), sources, then suggestions
+    (only after small talk or a refusal), done (with the reply's intent, if any).
     On failure: a single error event, then the stream ends.
     """
     _check_ready()  # before the stream starts, so the client gets a plain 503
@@ -84,9 +85,12 @@ def _answer_events(body: ChatRequest) -> Iterator[str]:
 
             sources = rag_service.answer_sources(turn, answer)
             yield _sse("sources", {"sources": [source.model_dump() for source in sources]})
+            if suggestions := rag_service.suggestions_for(turn, answer):
+                yield _sse("suggestions", {"suggestions": suggestions})
 
             message = rag_service.finish_turn(db, turn, answer)
-            yield _sse("done", {"message_id": str(message.id)})
+            intent = message.intent.value if message.intent else None
+            yield _sse("done", {"message_id": str(message.id), "intent": intent})
         except Exception as exc:
             _, message_text = _describe_failure(exc)
             yield _sse("error", {"message": message_text})

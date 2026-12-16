@@ -1,4 +1,5 @@
-// The six questions from the brief. "When does the next semester start?" stays
+// The six questions from the brief. backend/app/services/intents.py has the
+// same list for small-talk replies: keep the two in step. "When does the next semester start?" stays
 // correct over time: the backend works out the next semester from today's date.
 const SUGGESTED_QUESTIONS = [
   "What are the bachelor's admission steps?",
@@ -12,12 +13,14 @@ const SUGGESTED_QUESTIONS = [
 interface Props {
   onPick: (question: string) => void;
   disabled: boolean;
+  /** The questions to show; the six above by default (the start screen). */
+  questions?: string[];
 }
 
-export default function SuggestedQuestions({ onPick, disabled }: Props) {
+export default function SuggestedQuestions({ onPick, disabled, questions = SUGGESTED_QUESTIONS }: Props) {
   return (
     <ul aria-label="Suggested questions" className="grid gap-2 sm:grid-cols-2">
-      {SUGGESTED_QUESTIONS.map((question) => (
+      {questions.map((question) => (
         <li key={question}>
           <button
             type="button"

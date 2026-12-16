@@ -44,11 +44,16 @@ app = FastAPI(
 app.state.limiter = limiter
 
 
+TOO_MANY_QUESTIONS = "You are sending questions too quickly. Please wait a minute and try again."
+
+
 @app.exception_handler(RateLimitExceeded)
 def too_many_requests(request: Request, exc: RateLimitExceeded) -> JSONResponse:
+    # The website shows this message as it is, so it must fit the page.
+    is_login = request.url.path == "/api/auth/login"
     return JSONResponse(
         status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-        content={"detail": "You are sending questions too quickly. Please wait a minute and try again."},
+        content={"detail": auth.TOO_MANY_LOGINS if is_login else TOO_MANY_QUESTIONS},
     )
 
 
