@@ -2,7 +2,9 @@
 
     start_turn:     save the question; give a fixed reply to small talk
                     (greetings, thanks, goodbyes) and to questions about the
-                    assistant itself (no embedding, no LLM); reuse a cached answer if the
+                    assistant itself (no embedding, no LLM); answer overview
+                    questions from fixed topic searches; rewrite a dependent
+                    follow-up for the search only; reuse a cached answer if the
                     same first question was answered today; otherwise retrieve
                     chunks, apply the distance threshold, and build the prompt.
     (the caller asks the LLM with get_llm().generate or stream_answer)
@@ -31,7 +33,21 @@ from app.schemas import ChatResponse, Source
 from app.services import answer_cache
 from app.services.dates import today_in_cambodia
 from app.services.assistant_info import about_reply
-from app.services.intents import about_topic, answered_without_llm, detect_small_talk, pick_suggestions
+from app.services.followup import looks_dependent, rewrite_question
+from app.services.intents import (
+    about_topic,
+    answered_without_llm,
+    detect_small_talk,
+    is_overview_request,
+    pick_suggestions,
+)
+from app.services.overview import (
+    OVERVIEW_CACHE_KEY,
+    OVERVIEW_CLOSING,
+    OVERVIEW_INSTRUCTION,
+    TopicChunks,
+    overview_chunks,
+)
 from app.services.llm import get_llm
 from app.seed_sources import SEED_SOURCES
 from app.services.retriever import RetrievedChunk, retrieve
@@ -98,8 +114,10 @@ class PreparedTurn:
     # question about the assistant itself), and its mark for analytics.
     fixed_reply: str | None = None
     intent: MessageIntent | None = None
-    # Questions to offer under the reply (after small talk).
+    # Questions to offer under the reply (after small talk or an overview).
     suggestions: list[str] = field(default_factory=list)
+    # A line the server adds after the LLM's answer (the overview's closing).
+    closing: str | None = None
 
 
 def answer_question(db: Session, question: str, session_id: uuid.UUID | None) -> ChatResponse:
@@ -113,6 +131,8 @@ def answer_question(db: Session, question: str, session_id: uuid.UUID | None) ->
         answer = HELPFUL_REFUSAL_TEXT
     else:
         answer = get_llm().generate(turn.prompt)
+        if turn.closing:
+            answer = f"{answer.rstrip()}\n\n{turn.closing}"
     message = finish_turn(db, turn, answer)
     return ChatResponse(
         session_id=turn.session.id,
@@ -156,10 +176,19 @@ def start_turn(db: Session, question: str, session_id: uuid.UUID | None) -> Prep
     is_first_question = all(
         message.role != MessageRole.user or answered_without_llm(message.content) for message in history
     )
+    if is_overview_request(question):
+        return _overview_turn(session, history, question, is_first_question)
+
     if is_first_question and (cached := answer_cache.get(question)):
         return PreparedTurn(session=session, prompt=None, sources=cached.sources, cached_answer=cached.answer)
 
-    chunks = retrieve(question)
+    # "What about master's?" after a tuition question: search for a standalone
+    # version. The prompt below, the chat and the database keep the original.
+    search_text = question
+    if not is_first_question and looks_dependent(question):
+        search_text = rewrite_question(get_llm(), history, question)
+
+    chunks = retrieve(search_text)
     if not chunks or chunks[0].distance > get_settings().retrieval_max_distance:
         # Refused without the LLM: HELPFUL_REFUSAL_TEXT (see stream_answer).
         return PreparedTurn(session=session, prompt=None, sources=[])
@@ -183,6 +212,8 @@ def stream_answer(turn: PreparedTurn) -> Iterator[str]:
         yield from re.findall(r"\S+\s*", HELPFUL_REFUSAL_TEXT)
     else:
         yield from get_llm().stream(turn.prompt)
+        if turn.closing:
+            yield f"\n\n{turn.closing}"
 
 
 def was_refused(turn: PreparedTurn, answer: str) -> bool:
@@ -221,6 +252,56 @@ def finish_turn(db: Session, turn: PreparedTurn, answer: str) -> ChatMessage:
     if turn.question_to_cache and not message.was_refusal:
         answer_cache.put(turn.question_to_cache, answer, turn.sources)
     return message
+
+
+def _overview_turn(
+    session: ChatSession, history: list[ChatMessage], question: str, is_first_question: bool
+) -> PreparedTurn:
+    """"Tell me about AUPP": fixed topic searches instead of a search for the
+    question (services/overview.py). All overview questions share one cached answer."""
+    suggestions = pick_suggestions()
+    if is_first_question and (cached := answer_cache.get(OVERVIEW_CACHE_KEY)):
+        return PreparedTurn(
+            session=session,
+            prompt=None,
+            sources=cached.sources,
+            cached_answer=cached.answer,
+            suggestions=suggestions,
+        )
+    topics = overview_chunks()
+    if not topics:
+        return PreparedTurn(session=session, prompt=None, sources=[])  # the helpful refusal
+    chunks = [chunk for topic in topics for chunk in topic.chunks]
+    return PreparedTurn(
+        session=session,
+        prompt=build_overview_prompt(topics, history, question),
+        sources=[chunk.source for chunk in chunks],
+        question_to_cache=OVERVIEW_CACHE_KEY if is_first_question else None,
+        suggestions=suggestions,
+        closing=OVERVIEW_CLOSING,
+    )
+
+
+def build_overview_prompt(
+    topics: list[TopicChunks], history: list[ChatMessage], question: str
+) -> list[BaseMessage]:
+    """The normal grounded prompt, with the context grouped under topic
+    headings (numbered across topics) and an instruction to summarise each topic."""
+    sections = []
+    number = 1
+    for topic in topics:
+        numbered = []
+        for chunk in topic.chunks:
+            numbered.append(f"[{number}] Source: {_describe_source(chunk.source)}\n{chunk.text}")
+            number += 1
+        sections.append(f"Topic: {topic.heading}\n\n" + "\n\n".join(numbered))
+    chunks = [chunk for topic in topics for chunk in topic.chunks]
+    messages = build_prompt(chunks, history, question)
+    context = "\n\n".join(sections)
+    messages[0] = SystemMessage(
+        f"{SYSTEM_PROMPT}\n\n{OVERVIEW_INSTRUCTION}\n\n{date_line()}\n\nAUPP context:\n\n{context}"
+    )
+    return messages
 
 
 def build_prompt(

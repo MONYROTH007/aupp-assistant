@@ -35,6 +35,13 @@ html.dark {
 .markdown strong {
   font-weight: 600;
 }
+/* Section headings, e.g. one per topic in the AUPP overview. */
+.markdown h2,
+.markdown h3,
+.markdown h4 {
+  font-weight: 600;
+  margin: 1rem 0 0.25rem;
+}
 .markdown a {
   text-decoration: underline;
 }

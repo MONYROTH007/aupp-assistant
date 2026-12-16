@@ -194,6 +194,43 @@ def about_topic(message: str) -> AboutTopic | None:
     return None
 
 
+# ---------- Broad overview questions ----------
+
+_AUPP = r"(?:aupp|the university|this university|(?:the )?american university of phnom penh)"
+
+# "Tell me about AUPP", "What is AUPP?", "overview", "everything about AUPP".
+# Answered from fixed topic searches (services/overview.py), not from a search
+# for the question itself: a broad question finds pages that are only loosely
+# about everything (student life, the library) instead of programs or tuition.
+OVERVIEW_PATTERNS = [
+    rf"(?:(?:can|could) you )?(?:tell|teach) me (?:all |everything )?about {_AUPP}",
+    rf"what is {_AUPP}(?: about| like)?",
+    rf"(?:give me |i want |i would like )?(?:an? )?(?:quick |short |brief |general )?"
+    rf"(?:overview|summary|introduction)(?: (?:of|about|on) {_AUPP})?",
+    rf"{_AUPP} (?:overview|summary|introduction|info|information)",
+    rf"(?:everything|all|info|information) (?:about|on) {_AUPP}",
+    rf"(?:introduce|describe|explain) {_AUPP}",
+    rf"what (?:do you know|can you tell me) about {_AUPP}",
+    r"aupp",
+]
+_COMPILED_OVERVIEW = [re.compile(pattern) for pattern in OVERVIEW_PATTERNS]
+OVERVIEW_LEADING_WORDS = {"hi", "hello", "hey", "ok", "okay", "so", "please", "well"}
+OVERVIEW_TRAILING_WORDS = {"please", "briefly"}
+
+
+def is_overview_request(message: str) -> bool:
+    """True if the whole message asks for a general overview of AUPP."""
+    words = [CONTRACTIONS.get(word, word) for word in _normalise(message).split()]
+    if not words or len(words) > ABOUT_MAX_WORDS:
+        return False
+    while len(words) > 1 and words[0] in OVERVIEW_LEADING_WORDS:
+        words = words[1:]
+    while len(words) > 1 and words[-1] in OVERVIEW_TRAILING_WORDS:
+        words = words[:-1]
+    text = " ".join(words)
+    return any(pattern.fullmatch(text) for pattern in _COMPILED_OVERVIEW)
+
+
 def answered_without_llm(message: str) -> bool:
     """True for small talk and questions about the assistant: neither counts as
     an earlier real question (so the next question can still use the answer cache)."""

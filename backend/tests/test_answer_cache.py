@@ -61,7 +61,9 @@ def test_follow_up_questions_are_never_served_from_the_cache(db, monkeypatch) ->
     first = rag_service.answer_question(db, "How much is tuition?", None)
     rag_service.answer_question(db, "How much is tuition?", first.session_id)  # same conversation
 
-    assert llm.calls == 2
+    # First answer, then for the follow-up: the search rewrite (it is short) and
+    # its own answer, not the cached one.
+    assert llm.calls == 3
 
 
 def test_refusals_are_not_cached(db, monkeypatch) -> None:

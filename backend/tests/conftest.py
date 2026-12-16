@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.database import engine
 from app.dependencies import limiter
-from app.services import answer_cache
+from app.services import answer_cache, rag_service
 
 
 @pytest.fixture(autouse=True)
@@ -21,6 +21,17 @@ def empty_answer_cache() -> Iterator[None]:
     answer_cache.clear()
     yield
     answer_cache.clear()
+
+
+@pytest.fixture(autouse=True)
+def no_real_llm(monkeypatch) -> None:
+    """Tests never call the real LLM (it would use the Gemini quota). A test
+    that needs one replaces rag_service.get_llm with a fake, which overrides this."""
+
+    def real_llm_called():
+        raise AssertionError("A test reached the real LLM: replace rag_service.get_llm with a fake.")
+
+    monkeypatch.setattr(rag_service, "get_llm", real_llm_called)
 
 
 @pytest.fixture(autouse=True)

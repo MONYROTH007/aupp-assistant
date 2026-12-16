@@ -70,7 +70,23 @@ latest Gemini evaluation (constant `EVAL`, with its date), and the limitations
 (English only, may be wrong, check important details with AUPP). No sources, no
 suggestions, never a refusal.
 
-Both kinds of reply are saved with `chat_messages.intent` set (`greeting`,
+Follow-ups: when the conversation already has a real question and the new one
+looks dependent (5 words or fewer, or contains it / that / this / they / there /
+those / what about…), one extra LLM call rewrites it into a standalone question
+(`services/followup.py`), and only the search uses the rewrite. The chat, the
+saved message (analytics) and the answer prompt keep the visitor's wording. If
+the rewrite fails (busy, daily limit, odd output), the original is searched.
+
+Overview questions (the whole message, e.g. "Tell me about AUPP", "What is
+AUPP?", "overview", "everything about AUPP") are answered by the LLM from fixed
+topic searches instead of a search for the question (`services/overview.py`):
+Admissions, Programs, Tuition, Scholarships and financial aid, Campus and
+contact, 2 chunks each (chunks above `RETRIEVAL_MAX_DISTANCE` and empty topics
+left out). One section per topic with citations, then the fixed line "Ask me
+more about any of these." and `suggestions`. All overview wordings share one
+answer-cache entry.
+
+Both kinds of fixed reply (small talk, about the assistant) are saved with `chat_messages.intent` set (`greeting`,
 `thanks`, `goodbye` or `about_assistant`; NULL for ordinary answers and for
 questions), so analytics can count them, e.g.
 `SELECT intent, count(*) FROM chat_messages WHERE intent IS NOT NULL GROUP BY intent`.
