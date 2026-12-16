@@ -10,6 +10,15 @@ from app.services.vector_store import get_collection
 router = APIRouter(prefix="/api", tags=["health"])
 
 
+@router.api_route("/ping", methods=["GET", "HEAD"])
+def ping() -> dict[str, str]:
+    """Keep-alive for an uptime monitor: keeps Render's free server awake.
+
+    Touches neither Postgres nor Chroma, so pinging every few minutes doesn't
+    stop Neon's free database from pausing when nobody is chatting."""
+    return {"status": "ok"}
+
+
 @router.get("/health", response_model=HealthResponse)
 def health(response: Response, db: Session = Depends(get_db)) -> HealthResponse:
     """Check that PostgreSQL and Chroma are reachable. Returns 503 if either fails.

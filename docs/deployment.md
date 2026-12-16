@@ -33,8 +33,11 @@ Check the providers' current free-tier terms before deploying; they change.
 - **Render sleeps.** The first request after ~15 idle minutes waits while the
   server starts (often 30–60 seconds). The chat shows the typing indicator
   meanwhile. To avoid this, a free uptime monitor (for example UptimeRobot)
-  can request `/api/health` every 10 minutes; one service running all month
-  stays inside Render's free 750 hours.
+  can request `/api/ping` every 5 minutes (GET or HEAD). `/api/ping` doesn't
+  touch the database, so Neon can still pause when nobody chats; don't ping
+  `/api/health` that often, or Neon stays awake all month. One service running
+  all month (at most 744 hours) stays inside Render's free 750 hours, which
+  reset monthly; a second always-on free service would go over.
 
 ## Before you start
 

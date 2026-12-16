@@ -7,6 +7,8 @@ problems for invalid input, status 422).
 
 ## Health
 
+`GET` or `HEAD /api/ping` → 200 `{"status": "ok"}`, without touching the database or the index (keep-alive for an uptime monitor).
+
 `GET /api/health` → 200 `{"status": "ok" | "starting" | "indexing", "database": {...}, "vector_store": {"status": "ok", "detail": "1039 chunks indexed"}}`.
 `starting` means the index is being restored from Postgres after a restart
 (about 90 s on Render's free server); both chat routes answer 503 "The
