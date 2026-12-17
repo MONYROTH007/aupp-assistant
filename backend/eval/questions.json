@@ -273,6 +273,55 @@
     "should_refuse": false
   },
   {
+    "question": "How many courses can I take per semester?",
+    "expected_keywords": [
+      "4 courses",
+      "5 courses",
+      "15 credits"
+    ],
+    "should_refuse": false
+  },
+  {
+    "question": "I lost my student ID card, what should I do?",
+    "expected_keywords": [
+      "invoice",
+      "studentsupport@aupp.edu.kh",
+      "finance"
+    ],
+    "should_refuse": false
+  },
+  {
+    "question": "What is the minimum credit load for scholarship students?",
+    "expected_keywords": [
+      "15 credits"
+    ],
+    "should_refuse": false
+  },
+  {
+    "question": "When can I add or drop courses?",
+    "expected_keywords": [
+      "add/drop period",
+      "academic calendar"
+    ],
+    "should_refuse": false
+  },
+  {
+    "question": "How do I contact IT support?",
+    "expected_keywords": [
+      "studentsupport@aupp.edu.kh",
+      "AUPP_Student_IT_Bot",
+      "A5"
+    ],
+    "should_refuse": false
+  },
+  {
+    "question": "How do I find my academic advisor?",
+    "expected_keywords": [
+      "SIS"
+    ],
+    "should_refuse": false
+  },
+  {
     "question": "What is the capital of France?",
     "expected_keywords": [],
     "should_refuse": true

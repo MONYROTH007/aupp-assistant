@@ -209,6 +209,18 @@ export function uploadPdf(file: File, title: string): Promise<IngestionStarted> 
   return request<IngestionStarted>("/api/documents/upload", { method: "POST", body: form });
 }
 
+/**
+ * Upload an FAQ list exported from the AUPP Student Portal as CSV. The same title
+ * replaces that FAQ. `sourceUrl` is the portal list that answers cite.
+ */
+export function uploadFaq(file: File, title: string, sourceUrl: string): Promise<IngestionStarted> {
+  const form = new FormData();
+  form.append("file", file);
+  form.append("title", title.trim());
+  form.append("source_url", sourceUrl.trim());
+  return request<IngestionStarted>("/api/documents/upload-faq", { method: "POST", body: form });
+}
+
 export const deleteDocument = (documentId: string) =>
   request<void>(`/api/documents/${documentId}`, { method: "DELETE" });
 

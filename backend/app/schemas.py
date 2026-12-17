@@ -63,6 +63,9 @@ class Source(BaseModel):
     url: str
     page_number: int | None = None
     section_title: str | None = None
+    # "webpage", "pdf" or "faq". The frontend labels FAQ sources "AUPP Student
+    # Portal (AUPP login required)". None in answers saved before 17 Dec 2026.
+    document_type: str | None = None
 
 
 class ChatResponse(BaseModel):

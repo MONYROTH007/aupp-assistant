@@ -56,6 +56,7 @@ class IndexStats:
     documents: int
     web_pages: int
     pdfs: int
+    faq_lists: int
     last_indexed: date | None  # in Cambodian time
 
 
@@ -72,6 +73,7 @@ def index_stats(db: Session) -> IndexStats:
         documents=sum(counts.values()),
         web_pages=counts.get(DocumentType.webpage, 0),
         pdfs=counts.get(DocumentType.pdf, 0),
+        faq_lists=counts.get(DocumentType.faq, 0),
         last_indexed=latest.astimezone(CAMBODIA_TIME).date() if latest else None,
     )
 
@@ -97,9 +99,12 @@ def about_reply(db: Session, topic: AboutTopic) -> str:
 def _sources(stats: IndexStats) -> str:
     if stats.documents == 0:
         return "My answers come only from official AUPP web pages and documents, but none are loaded at the moment."
-    kinds = _plural(stats.web_pages, "web page")
+    parts = [_plural(stats.web_pages, "web page")]
     if stats.pdfs:
-        kinds += f" and {_plural(stats.pdfs, 'PDF document')}"
+        parts.append(_plural(stats.pdfs, "PDF document"))
+    if stats.faq_lists:
+        parts.append(_plural(stats.faq_lists, "Student Portal FAQ list"))
+    kinds = ", ".join(parts[:-1]) + f" and {parts[-1]}" if len(parts) > 1 else parts[0]
     text = (
         f"My answers come only from {_plural(stats.documents, 'official AUPP document')} ({kinds}), "
         "and each answer lists the sources it used."

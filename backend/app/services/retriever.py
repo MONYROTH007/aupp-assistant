@@ -80,4 +80,5 @@ def _to_source(metadata: dict) -> Source:
         url=str(metadata["source_url"]),
         page_number=metadata.get("page_number"),
         section_title=metadata.get("section_title"),
+        document_type=metadata.get("document_type"),
     )

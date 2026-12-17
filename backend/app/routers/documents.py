@@ -6,6 +6,7 @@ dashboard polls GET /api/documents to watch the status change.
 """
 
 import uuid
+from urllib.parse import quote
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Response, UploadFile, status
 from sqlalchemy import func, select
@@ -13,15 +14,19 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.dependencies import get_db, require_admin
-from app.models import Document, DocumentChunk, DocumentFile, IngestionLog
+from app.models import Document, DocumentChunk, DocumentFile, DocumentType, IngestionLog
 from app.schemas import ChunkOut, DocumentOut, IngestionLogOut, IngestionStarted, RefreshRequest
-from app.services import ingestion
+from app.services import faq_processor, ingestion
 
 router = APIRouter(prefix="/api/documents", tags=["documents"])
 
 DOCUMENT_NOT_FOUND = "This document could not be found."
 JOB_RUNNING = "Documents are already being indexed. Please wait until that finishes."
 NOT_A_PDF = "Please choose a PDF file."
+NOT_A_CSV = "Please choose a CSV file (in SharePoint: Export > Export to CSV)."
+NEED_TITLE = "Please give the FAQ a title, e.g. \"AUPP Student Portal FAQ\"."
+# FAQ lists are small (a few hundred rows of text).
+MAX_FAQ_UPLOAD_MB = 2
 LOGS_LISTED = 50
 
 
@@ -75,7 +80,7 @@ def upload_pdf(
     pdf_bytes = file.file.read(max_bytes + 1)
     if len(pdf_bytes) > max_bytes:
         raise HTTPException(
-            status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            status.HTTP_413_CONTENT_TOO_LARGE,
             f"The file is too big. The limit is {get_settings().max_upload_mb} MB.",
         )
     if not pdf_bytes.startswith(b"%PDF"):
@@ -90,6 +95,69 @@ def upload_pdf(
         raise
     background_tasks.add_task(ingestion.run_job, [document.id])
     return IngestionStarted(message=f"Uploaded {filename}. Indexing has started.", document_ids=[document.id])
+
+
+@router.post(
+    "/upload-faq",
+    response_model=IngestionStarted,
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(require_admin)],
+)
+def upload_faq(
+    background_tasks: BackgroundTasks,
+    file: UploadFile = File(...),
+    title: str = Form(max_length=255),
+    source_url: str = Form(max_length=1000),
+    db: Session = Depends(get_db),
+) -> IngestionStarted:
+    """Upload an FAQ list exported from the AUPP Student Portal as CSV (max
+    MAX_FAQ_UPLOAD_MB) and index it in the background. Uploading with the same
+    title again replaces that FAQ document. `source_url` is the portal list that
+    answers cite (faq_processor.PORTAL_LISTS, or another portal address)."""
+    title = title.strip()
+    if not title:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, NEED_TITLE)
+    try:
+        source_url = faq_processor.check_portal_url(source_url)
+    except faq_processor.FaqError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc))
+    if used_by := ingestion.faq_link_used_by(db, source_url, title):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f'This Student Portal link is already the source of "{used_by}". Each FAQ list needs its own link.',
+        )
+    filename = (file.filename or "faq.csv").strip()
+    if not filename.lower().endswith(".csv"):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, NOT_A_CSV)
+    max_bytes = MAX_FAQ_UPLOAD_MB * 1024 * 1024
+    csv_bytes = file.file.read(max_bytes + 1)
+    if len(csv_bytes) > max_bytes:
+        raise HTTPException(
+            status.HTTP_413_CONTENT_TOO_LARGE, f"The file is too big. The limit is {MAX_FAQ_UPLOAD_MB} MB."
+        )
+    # Checked now, so a file that can't be used (e.g. a row naming a person)
+    # is never stored; the admin edits the CSV and uploads it again.
+    try:
+        faq = faq_processor.read_faq(csv_bytes)
+    except faq_processor.FaqError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc))
+
+    if not ingestion.try_start_job():
+        raise HTTPException(status.HTTP_409_CONFLICT, JOB_RUNNING)
+    try:
+        document = ingestion.save_faq_upload(db, filename, title, csv_bytes, source_url)
+    except Exception:
+        ingestion.release_job()
+        raise
+    background_tasks.add_task(ingestion.run_job, [document.id])
+    count = len(faq.entries)
+    message = f'Uploaded "{title}": {count} question{"" if count == 1 else "s"}.'
+    if faq.skipped:
+        rows = "1 row" if faq.skipped == 1 else f"{faq.skipped} rows"
+        message += f" {rows} skipped (empty question or answer)."
+    if faq.approved_names:
+        message += f" Approved names kept: {', '.join(faq.approved_names)}."
+    return IngestionStarted(message=f"{message} Indexing has started.", document_ids=[document.id])
 
 
 @router.post(
@@ -174,16 +242,30 @@ def document_chunks(document_id: uuid.UUID, db: Session = Depends(get_db)) -> li
 @router.get("/{document_id}/file", response_class=Response)
 def uploaded_file(document_id: uuid.UUID, db: Session = Depends(get_db)) -> Response:
     """The PDF of an uploaded document. Public, like the AUPP website, because
-    source cards under answers link here."""
+    source cards under answers link here. An FAQ's stored CSV is not served:
+    its answers cite the Student Portal list instead, and the raw export holds
+    portal-only paths."""
     document = db.get(Document, document_id)
-    if document is None or document.file is None:
+    if document is None or document.file is None or document.document_type != DocumentType.pdf:
         raise HTTPException(status.HTTP_404_NOT_FOUND, DOCUMENT_NOT_FOUND)
     return Response(
         content=document.file.data,
-        media_type="application/pdf",
+        media_type=document.file.content_type,
         # inline: open in the browser's PDF viewer (which understands #page=N).
-        headers={"Content-Disposition": f'inline; filename="{document.file.filename.replace(chr(34), "")}"'},
+        headers={"Content-Disposition": content_disposition(document.file.filename)},
     )
+
+
+def content_disposition(filename: str) -> str:
+    """The Content-Disposition header for an uploaded PDF.
+
+    HTTP headers may only hold Latin-1 text, so a name such as
+    "Handbook – 2026.pdf" (en dash) or a Khmer name made the response fail
+    with an error. Browsers read the real name from `filename*` (UTF-8,
+    percent-encoded, RFC 6266); `filename` is a plain-ASCII copy for old ones.
+    """
+    ascii_name = "".join(c if " " <= c <= "~" and c not in '"\\' else "_" for c in filename)
+    return f"inline; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(filename, safe='')}"
 
 
 def _get_document(db: Session, document_id: uuid.UUID) -> Document:

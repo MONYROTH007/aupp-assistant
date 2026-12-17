@@ -36,7 +36,7 @@ event: token                     (repeated)
 data: {"token": "Based on the available AUPP information, "}
 
 event: sources
-data: {"sources": [{"title": "...", "url": "...", "page_number": null, "section_title": "..."}]}
+data: {"sources": [{"title": "...", "url": "...", "page_number": null, "section_title": "...", "document_type": "webpage"}]}
 
 event: suggestions               (only after small talk or a refusal)
 data: {"suggestions": ["How much is tuition per year?", "...", "..."]}
@@ -125,11 +125,12 @@ All need an admin token: 401 without a valid token, 403 for a non-admin.
 |---|---|
 | `GET /api/documents` | Every document: `id, title, source_url, document_type, status (pending/indexed/failed), version, last_indexed_at, created_at, chunk_count, is_upload, last_message` |
 | `POST /api/documents/upload` | Multipart: `file` (PDF, max `MAX_UPLOAD_MB`, default 20) and optional `title`. 202 `{"message", "document_ids"}`; indexing runs in the background. 400 not a PDF, 413 too big, 409 another job is running. A file with the same name as an earlier upload replaces it. |
+| `POST /api/documents/upload-faq` | Multipart: `file` (a Student Portal FAQ list exported as CSV, max 2 MB), `title` (required) and `source_url` (the portal list, starting with `https://aupp.sharepoint.com/`). 202 `{"message", "document_ids"}`; the message gives the number of questions, rows skipped and approved names kept. 400 not a CSV, no title, not a portal address, unreadable CSV, missing Question/Answer column, or rows naming a person or a mobile number (each row listed); 409 the portal list is already another FAQ's source, or another job is running; 413 too big. The same title (any letter case) replaces that FAQ. |
 | `POST /api/documents/refresh` | `{"document_ids": [...]}` or `{}` for every seed source. 202; 404 unknown id; 409 busy. |
 | `DELETE /api/documents/{id}` | 204; removes the document, its chunks and vectors. 404; 409 busy. |
 | `GET /api/documents/{id}/chunks` | The document's chunks in order: `chunk_index, section_title, page_number, content`. |
 | `GET /api/documents/logs` | The latest 50 ingestion runs, newest first. |
-| `GET /api/documents/{id}/file` | **No login.** The uploaded PDF, shown inline (source cards link here). 404 for seed documents. |
+| `GET /api/documents/{id}/file` | **No login.** The uploaded PDF, shown inline (source cards link here). 404 for seed documents and FAQ lists (their CSV is never served; their sources link to the portal). |
 
 ## Admin analytics
 

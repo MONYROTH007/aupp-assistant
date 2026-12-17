@@ -319,9 +319,16 @@ def build_prompt(
         if message.role == MessageRole.user:
             messages.append(HumanMessage(message.content))
         else:
-            messages.append(AIMessage(message.content))
+            messages.append(AIMessage(without_citations(message.content)))
     messages.append(HumanMessage(question))
     return messages
+
+
+def without_citations(answer: str) -> str:
+    """An earlier answer without its [n] marks. They pointed at that turn's
+    context, not this one's, so the model must not copy them: "[2]" would then
+    open the wrong source card."""
+    return re.sub(r" ?" + CITATION.pattern, "", answer)
 
 
 def date_line(today: date | None = None) -> str:
@@ -379,12 +386,40 @@ def _get_or_create_session(db: Session, question: str, session_id: uuid.UUID | N
 
 
 def _recent_messages(db: Session, session_id: uuid.UUID) -> list[ChatMessage]:
-    """The last few messages of the session, oldest first."""
+    """The last few answered questions and their answers, oldest first.
+
+    A question that got no answer (the LLM failed, or the visitor left while
+    it streamed) stays in the database for analytics, but is left out here.
+    Otherwise "Try again" would put the same question in the history twice,
+    and a failed first question would stop the retry counting as the first
+    (no answer cache, and an extra follow-up rewrite call).
+
+    Fixed replies (small talk, questions about the assistant: they have an
+    intent) are left out too, with the message that got them. They hold no AUPP
+    facts, and would take the places of real questions in the history and add
+    tokens to every later prompt. Refusals and overview answers stay: a
+    follow-up may refer to them.
+    """
     limit = get_settings().chat_history_messages
+    # Twice as many as needed, so that after leaving messages out there are
+    # still `limit` left when the conversation has them.
     newest_first = db.scalars(
         select(ChatMessage)
         .where(ChatMessage.session_id == session_id)
         .order_by(ChatMessage.created_at.desc())
-        .limit(limit)
+        .limit(limit * 2)
     ).all()
-    return list(reversed(newest_first))
+    messages = list(reversed(newest_first))
+
+    def is_llm_answer(message: ChatMessage | None) -> bool:
+        return message is not None and message.role == MessageRole.assistant and message.intent is None
+
+    kept = []
+    for index, message in enumerate(messages):
+        if message.role == MessageRole.user:
+            reply = messages[index + 1] if index + 1 < len(messages) else None
+            if is_llm_answer(reply):
+                kept.append(message)
+        elif is_llm_answer(message):
+            kept.append(message)
+    return kept[-limit:] if limit > 0 else []

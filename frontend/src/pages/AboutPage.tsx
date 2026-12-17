@@ -18,6 +18,10 @@ export default function AboutPage() {
             Answers are written only from official AUPP web pages and documents, and each answer lists the sources
             it used. If the information isn't there, the assistant says so instead of guessing.
           </p>
+          <p>
+            Some answers come from the FAQ lists on the AUPP Student Portal, used with AUPP's permission (given on 17
+            December 2026). Their source links open the portal, which needs an AUPP login.
+          </p>
         </section>
 
         <section className="space-y-2">

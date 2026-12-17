@@ -64,6 +64,9 @@ class FeedbackReason(str, enum.Enum):
 class DocumentType(str, enum.Enum):
     webpage = "webpage"
     pdf = "pdf"
+    # A question-and-answer list exported from the AUPP Student Portal as CSV
+    # (agreed 17 Dec 2026, with AUPP's permission).
+    faq = "faq"
 
 
 class DocumentStatus(str, enum.Enum):
@@ -141,7 +144,13 @@ class ChatMessage(Base):
     # Set on replies made without the LLM (small talk, questions about the
     # assistant); NULL for ordinary answers and for questions.
     intent: Mapped[MessageIntent | None] = mapped_column(_enum(MessageIntent, "message_intent"))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # clock_timestamp() is the time of the insert itself; now() is the start of
+    # the transaction, so messages saved in one transaction (as in the tests)
+    # would tie and the conversation order would be lost. Set by SQLAlchemy on
+    # insert, so the table (and its migration) is unchanged.
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), default=func.clock_timestamp()
+    )
 
     session: Mapped[ChatSession] = relationship(back_populates="messages")
     feedback: Mapped[list["Feedback"]] = relationship(

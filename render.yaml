@@ -38,3 +38,5 @@ services:
         value: aupp_docs
       - key: RETRIEVAL_MAX_DISTANCE
         value: "0.40" # tuned for Gemini on 15 Dec 2026 with eval/run_gemini_eval.sh (docs/evaluation.md)
+      - key: FAQ_APPROVED_NAMES
+        sync: false # official contacts allowed in imported FAQs, e.g. "Mr. Bora, Ms. Dara" (may be empty)

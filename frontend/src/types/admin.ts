@@ -4,7 +4,7 @@ export interface AdminDocument {
   id: string;
   title: string;
   source_url: string;
-  document_type: "webpage" | "pdf";
+  document_type: "webpage" | "pdf" | "faq";
   status: "pending" | "indexed" | "failed";
   version: number;
   last_indexed_at: string | null;

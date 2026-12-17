@@ -1,7 +1,9 @@
 # Architecture
 
 AUPP Assistant answers questions about the American University of Phnom Penh
-using only official AUPP web pages and PDFs, and cites them. It is a
+using only official AUPP web pages and PDFs, and the AUPP Student Portal
+FAQ lists (used with AUPP's permission, see `docs/decisions.md`), and cites
+them. It is a
 retrieval-augmented generation (RAG) system: find the relevant AUPP text
 first, then let a language model write an answer from that text only.
 
@@ -15,7 +17,7 @@ flowchart LR
       API --> I[Ingestion]
       I --> C
     end
-    API --> P[(PostgreSQL on Neon<br/>chats, feedback, users,<br/>documents, chunks + vectors,<br/>uploaded PDFs, logs)]
+    API --> P[(PostgreSQL on Neon<br/>chats, feedback, users,<br/>documents, chunks + vectors,<br/>uploaded PDFs and FAQ CSVs, logs)]
     I --> P
     I -- fetch --> W[aupp.edu.kh pages and PDFs]
     R -- embed question --> G[Gemini API<br/>embeddings + answers]
@@ -29,10 +31,10 @@ flowchart LR
 |---|---|---|
 | Frontend | `frontend/` (React, Vite, TypeScript, Tailwind) | Chat page (streaming answers, source cards, feedback), About page, admin dashboard with staff login. |
 | API | `backend/app/main.py`, `routers/` | FastAPI routes; see `docs/api.md`. |
-| Ingestion | `services/scraper.py`, `pdf_processor.py`, `cleaner.py`, `chunker.py`, `ingestion.py` | Fetch, clean, split into sections and chunks, embed, store. |
+| Ingestion | `services/scraper.py`, `pdf_processor.py`, `faq_processor.py`, `cleaner.py`, `chunker.py`, `ingestion.py` | Fetch or read uploads, clean, split into sections and chunks, embed, store. |
 | Retrieval | `services/embedder.py`, `vector_store.py`, `retriever.py` | Embed the question, find the 5 closest chunks in Chroma. |
 | Answering | `services/rag_service.py`, `llm.py` | Threshold check, prompt, call the LLM (streamed), detect refusals, save the turn. |
-| Database | `models.py`, `alembic/` | 8 tables; migrations 0001–0003. |
+| Database | `models.py`, `alembic/` | 8 tables; migrations 0001–0005. |
 
 ## Ingestion: from AUPP pages to searchable chunks
 
@@ -52,6 +54,45 @@ flowchart LR
    with its source metadata; the chunk, its vector and the model name are also
    saved in Postgres. A document whose text has not changed is not re-embedded.
    Every run writes an ingestion log row.
+
+### Source types
+
+Every document has a `document_type`:
+
+| Type | Comes from | Split into chunks |
+|---|---|---|
+| `webpage` | a seed source URL, fetched | sections at headings, then 800/150 chunks |
+| `pdf` | a seed source URL, or an admin upload | sections per page, then 800/150 chunks |
+| `faq` | an admin upload: a Student Portal FAQ list exported as CSV (added 17 Dec 2026) | one chunk per row, never split |
+
+**FAQ lists** (`services/faq_processor.py`). The Student Portal needs an AUPP
+login, so the lists can't be fetched; an admin exports each one from
+SharePoint as CSV and uploads it (`POST /api/documents/upload-faq`, max 2 MB)
+with a title and the portal list it comes from. Then:
+
+1. **Read.** The Question, Answer and (optional) Topics columns are found by
+   name, in any order and letter case. Rows with an empty question or answer
+   are skipped and counted.
+2. **Clean.** HTML tags, extra spaces and zero-width characters are removed.
+   A link to a file or page on the portal ("Click the link to view - Guide.pdf")
+   becomes "(step-by-step guide on the AUPP Student Portal, AUPP login
+   required)", because visitors can't open it; public web addresses and
+   office emails are kept.
+3. **Check for personal details.** If any row names a person (Mr./Ms./Mrs./Dr.
+   and a name) or gives a mobile number, the whole upload is refused with a
+   list of the rows, and nothing is changed automatically. Official contacts
+   named in AUPP's answers can be allowed with `FAQ_APPROVED_NAMES`.
+4. **Chunk.** Each row becomes one chunk, `Q: <question>` / `A: <answer>`,
+   with the section title `<title> > <topic> > <question>`, so an answer is
+   never cut in half. Embedding, storing and the cold-start restore are the
+   same as for other documents.
+5. **Cite.** The document's `source_url` is the portal list (each list can
+   be the source of only one document), so source cards link there and add
+   "AUPP Student Portal (AUPP login required)". The CSV is stored in
+   `document_files` for re-indexing, but not served to visitors.
+
+Uploading again with the same title replaces that FAQ list; unchanged rows are
+not re-embedded.
 
 ## Answering a question
 
@@ -127,4 +168,8 @@ admin accounts can log in.
 | 14 Dec 2026 | Old FAQ majors list and an empty "- AUPP Scholarships" line skipped | Both outranked the current program lists, so "What programs does AUPP offer?" listed only the MBA among master's degrees. |
 | 14 Dec 2026 | In-memory answer cache for repeated first questions (same Cambodian day) | The free tier allows about 500 answers a day; reusing answers to popular questions stretches it at no cost. In memory rather than a table: simplest, and a restart (e.g. a deploy with a new prompt) can never serve old answers. |
 | 15 Dec 2026 | Chat waits for the index restore ("starting", 503); website shows "Waking up" | On Render the restore takes about 90 s; questions in that time were searched in a half-filled index, and a wrong answer could be cached for the day. Visitors also saw only typing dots during the one-minute wake-up. |
+| 17 Dec 2026 | Student Portal FAQ lists imported from CSV uploads (`faq` type), with AUPP's permission | Students ask about portal tasks (Rean, IDs, advising) that the public site doesn't cover; the permission is recorded in `docs/decisions.md`. |
+| 17 Dec 2026 | One chunk per FAQ row | Each answer is short and complete; splitting would separate it from its question. |
+| 17 Dec 2026 | Rows naming a person or a mobile number reject the upload; `FAQ_APPROVED_NAMES` for official contacts | Personal details shouldn't be republished by a public chatbot, but quietly editing AUPP's answers would change their meaning; the admin fixes the source instead. |
+| 17 Dec 2026 | FAQ answers cite the portal list, not the uploaded CSV | The CSV is an internal export (it contains portal file paths); visitors are pointed at the official list, with a note that it needs an AUPP login. |
 | 15 Dec 2026 | pdfplumber pages closed after reading | The 11 MB handbook took the process from about 130 MB to 345 MB and crashed Render's 512 MB server once; with each page freed the peak is 197 MB. |

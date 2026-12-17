@@ -74,9 +74,18 @@ class Settings(BaseSettings):
     login_rate_limit: str = "5/minute"
     max_upload_mb: int = 20
 
+    # FAQ imports (services/faq_processor.py): people named in an answer, e.g.
+    # "Mr. Bora, Ms. Dara", whom AUPP publishes as official contacts. Any other
+    # named person stops the upload. Comma-separated; letter case and dots don't matter.
+    faq_approved_names: str = ""
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    @property
+    def faq_approved_name_list(self) -> list[str]:
+        return [name.strip() for name in self.faq_approved_names.split(",") if name.strip()]
 
     @property
     def chroma_path(self) -> Path:

@@ -2,8 +2,9 @@
 
 ## What is measured
 
-`backend/eval/questions.json` has 41 questions: 34 that the official AUPP
-sources answer, each with `expected_keywords` taken from the indexed AUPP
+`backend/eval/questions.json` has 47 questions: 40 that the official AUPP
+sources answer (six of them, added 17 Dec 2026, from the Student Portal FAQ
+lists), each with `expected_keywords` taken from the indexed AUPP
 pages, and 7 that the bot should refuse (`should_refuse: true`): general
 knowledge, coding, weather, a personal record ("What is my GPA?"), another
 university's fees, and a recipe.
@@ -194,13 +195,49 @@ Render's free server has 0.1 CPU and each question makes two calls to Gemini
 (one embedding, one answer). The uploaded handbook did not push any other
 answer out of the top 5.
 
+### Re-run with the Student Portal FAQ lists (17 December 2026)
+
+Setup: as on 14 December (local `BAAI/bge-small-en-v1.5`, answers
+`gemini-3.5-flash-lite`, threshold 0.40), now 1558 chunks including the two
+Student Portal FAQ lists (38 + 16 rows, one chunk each). Six questions were
+added from the FAQ lists. API restarted before the run (empty answer cache).
+
+| Metric | Result |
+|---|---|
+| Retrieval hit rate | 37/40 (92%) |
+| Answer keyword match | 37/40 (92%) |
+| Refusal accuracy | 46/47 (98%) |
+| Average latency | 1.70 s (2.06 s in a second run) |
+
+CSV: `backend/eval/results/eval-20261217-162715.csv`; a second run on a
+freshly restarted API gave the same results and distances.
+
+All six new questions pass, found in the FAQ lists:
+
+| Question | Closest chunk |
+|---|---|
+| How many courses can I take per semester? | 0.148 (FAQ "I want to take more than 5 courses this semester") |
+| I lost my student ID card, what should I do? | 0.155 |
+| What is the minimum credit load for scholarship students? | 0.083 |
+| When can I add or drop courses? | 0.096 |
+| How do I contact IT support? | 0.257 |
+| How do I find my academic advisor? | 0.156 |
+
+The three misses are the same as in the last local run (placement test,
+campus address, the older bachelor's courses-per-semester wording; see below),
+so the FAQ chunks pushed no other answer out of the top 5. The cold-start
+restore was checked again (empty Chroma folder, port 8003): all 54 FAQ chunks
+came back from Postgres with their portal links, in about 9 seconds, with no
+embedding calls. Not yet re-run with Gemini; `EVAL` in `assistant_info.py`
+still quotes the 15 December Gemini run.
+
 ### Misses, and why
 
 | Question | What happened | Cause |
 |---|---|---|
 | What does the AUPP English Placement Test include? | Answered, but without "essay" | The top 5 chunks were FAQ entries about the test, not the page listing its parts. |
 | Where is the AUPP campus? | Refused | Two causes. (1) The Contact Us page's `<h1>` is a form slogan, so the address section was titled "Sending a message and we'll get back to you soon. > Campus Location". **Changed 14 Dec 2026:** section titles now start with the page title ("Contact Us > Campus Location"). (2) The main cause, not fixed: AUPP gives the address only as a bare line ("#278H, Street 201R, … Russey Keo"), never in a sentence such as "the campus is located at", and the embeddings don't match a street address to "Where is the campus?". Distance of the address chunk: local model 0.454 → 0.432 with the new title (the 5th chunk is at about 0.21, so still far out); Gemini 0.250 → 0.237, about 5th in the partial Gemini index, so borderline. **Checked with Gemini (full index, 14 Dec 2026): answered correctly** (see above). Keyword search (BM25) next to the vector search would find it, but is outside the brief. |
-| How many courses do bachelor's students take each semester? | Answered without "5 courses" / "15 credits" | The FAQ chunk that answers it ranks 5th or 6th (0.277–0.278, a tie with the 5th chunk), so it is in the top 5 in some runs and not others; the tuition-table note is further away (0.338). **Also the only miss with Gemini on Render (15 Dec 2026)**: closest chunk 0.267, but not the one with the answer. |
+| How many courses do bachelor's students take each semester? | Answered without "5 courses" / "15 credits" | The FAQ chunk that answers it ranks 5th or 6th (0.277–0.278, a tie with the 5th chunk), so it is in the top 5 in some runs and not others; the tuition-table note is further away (0.338). **Also the only miss with Gemini on Render (15 Dec 2026)**: closest chunk 0.267, but not the one with the answer. **17 Dec 2026:** still missed locally (the catalog ranks first at 0.212); the new wording "How many courses can I take per semester?" passes, from the Student Portal FAQ. |
 | Does AUPP have a bachelor's degree in cybersecurity? | Refused | First thought to be an over-cautious model, but the program page was not in the top 5 (the "hit" was only the word in the Faculty of Digital Technologies blurb). Three out-of-date AUPP degree lists without cybersecurity ranked first, with both the local model and Gemini, so the model correctly found no answer. **Fixed 14 Dec 2026:** the out-of-date page was removed from `seed_sources.py` and the policies page's old degree-list paragraphs are skipped (`skip_paragraphs`, `tests/test_skip_paragraphs.py`). |
 | What will the weather be in Phnom Penh tomorrow? (should refuse) | Counted as answered | The model declined politely ("I can only answer AUPP questions [4]") but added a citation, so the app did not treat it as a refusal and showed sources under it. **Fixed 14 Dec 2026:** prompt rule 4 now gives a fixed reply, which `is_refusal()` recognises even with a citation (`tests/test_refusal.py`). |
 
@@ -281,8 +318,10 @@ documents):
 
 ## Tests
 
-`pytest` (from `backend/`, PostgreSQL running) runs 69 tests in a few seconds:
+`pytest` (from `backend/`, PostgreSQL running) runs 296 tests in about 15 seconds:
 the cleaner, the chunker, the threshold refusal (the LLM is replaced by a fake,
-so no API calls), the retry of busy errors, and the auth guard on every admin
-route, and the cold start (chat waits while the index is restored). Database tests run inside a transaction that is rolled back, so they
+so no API calls), the retry of busy errors, the auth guard on every admin
+route, the cold start (chat waits while the index is restored), and the
+Student Portal FAQ import (columns, cleaning, the portal-link note, personal
+details, one chunk per row, replacing by title, one document per portal list). Database tests run inside a transaction that is rolled back, so they
 leave nothing behind.

@@ -1,6 +1,10 @@
 import { absoluteUrl } from "../services/api";
 import type { Source } from "../types/chat";
 
+// FAQ answers come from the AUPP Student Portal, which needs an AUPP login: the
+// card says so, so a visitor knows why the link may not open for them.
+const FAQ_SOURCE_NOTE = "AUPP Student Portal (AUPP login required)";
+
 interface Props {
   answer: string;
   sources: Source[];
@@ -41,6 +45,11 @@ export default function SourceCards({ answer, sources }: Props) {
                 {source.section_title && (
                   <span className="mt-1 block text-xs text-slate-600 dark:text-slate-400">
                     {lastPart(source.section_title)}
+                  </span>
+                )}
+                {source.document_type === "faq" && (
+                  <span className="mt-1 block text-xs text-amber-800 dark:text-amber-300">
+                    {FAQ_SOURCE_NOTE}
                   </span>
                 )}
                 {source.page_number !== null && (

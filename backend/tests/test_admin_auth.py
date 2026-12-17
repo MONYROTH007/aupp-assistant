@@ -14,6 +14,7 @@ ADMIN_ROUTES = [
     ("GET", "/api/documents"),
     ("GET", "/api/documents/logs"),
     ("POST", "/api/documents/refresh"),
+    ("POST", "/api/documents/upload-faq"),
     ("DELETE", f"/api/documents/{uuid.uuid4()}"),
     ("GET", f"/api/documents/{uuid.uuid4()}/chunks"),
     ("GET", "/api/admin/analytics"),

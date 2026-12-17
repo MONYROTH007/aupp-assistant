@@ -14,7 +14,7 @@ import threading
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -29,7 +29,7 @@ from app.models import (
     IngestionStatus,
 )
 from app.seed_sources import SEED_SOURCES, find_seed_source
-from app.services import answer_cache, cleaner, pdf_processor, scraper, vector_store
+from app.services import answer_cache, cleaner, faq_processor, pdf_processor, scraper, vector_store
 from app.services.chunker import Chunk, Section, chunk_sections
 from app.services.embedder import MissingApiKeyError, MissingLocalPackagesError, embed_in_batches
 from app.services.retry import DailyQuotaError, RateLimitError
@@ -40,6 +40,7 @@ logger = logging.getLogger(__name__)
 READABLE_ERRORS = (
     scraper.FetchError,
     pdf_processor.PdfError,
+    faq_processor.FaqError,
     MissingApiKeyError,
     MissingLocalPackagesError,
     vector_store.EmbeddingModelMismatchError,
@@ -197,6 +198,61 @@ def save_upload(db: Session, filename: str, title: str | None, pdf_bytes: bytes)
     return document
 
 
+def faq_link_used_by(db: Session, source_url: str, title: str) -> str | None:
+    """The title of another document that already cites this link, if any.
+    Each FAQ list needs its own link (documents.source_url is unique)."""
+    other = db.scalar(select(Document).where(Document.source_url == source_url))
+    if other is None or (other.document_type == DocumentType.faq and other.title.lower() == title.lower()):
+        return None
+    return other.title
+
+
+def save_faq_upload(db: Session, filename: str, title: str, csv_bytes: bytes, source_url: str) -> Document:
+    """Store an uploaded FAQ list (CSV exported from the AUPP Student Portal) in
+    Postgres, like an uploaded PDF, so the startup restore can re-index it.
+
+    FAQs are matched by title, not file name: SharePoint names every export
+    after its list ("FAQs.csv"), so the title is what tells the two lists apart.
+    Uploading with the same title (any letter case) replaces that document's file.
+
+    `source_url` is the Student Portal list that answers cite. If it or the
+    title changes, the document's entries are taken out of Chroma: the job then
+    puts them back with the new link and title (from the vectors saved in
+    Postgres, so nothing is re-embedded if the questions are unchanged).
+    """
+    document = db.scalar(
+        select(Document).where(
+            Document.document_type == DocumentType.faq,
+            func.lower(Document.title) == title.lower(),
+        )
+    )
+    if document is None:
+        document_id = uuid.uuid4()
+        document = Document(
+            id=document_id,
+            title=title,
+            source_url=source_url,
+            document_type=DocumentType.faq,
+            status=DocumentStatus.pending,
+        )
+        document.file = DocumentFile(
+            filename=filename, content_type="text/csv", data=csv_bytes, size_bytes=len(csv_bytes)
+        )
+        db.add(document)
+    else:
+        if document.title != title or document.source_url != source_url:
+            vector_store.delete_document_chunks(document.id)
+            answer_cache.clear()  # cached answers show the old link
+        document.title = title
+        document.source_url = source_url
+        document.status = DocumentStatus.pending
+        document.file.filename = filename
+        document.file.data = csv_bytes
+        document.file.size_bytes = len(csv_bytes)
+    db.commit()
+    return document
+
+
 def delete_document(db: Session, document: Document) -> None:
     """Remove a document's vectors from Chroma, then the document itself
     (its chunks, file and logs go with it)."""
@@ -238,7 +294,7 @@ def ingest_document(db: Session, document: Document) -> IngestionLog:
 
     try:
         vector_store.ensure_embedding_model_matches()
-        chunks = chunk_sections(load_sections(document))
+        chunks = load_chunks(document)
         if not chunks:
             raise IngestionError("No text was found in this document")
         if _is_unchanged(db, document, chunks):
@@ -277,6 +333,14 @@ def start_rebuild(db: Session) -> list[Document]:
     vector_store.reset_collection()
     answer_cache.clear()
     return list(db.scalars(select(Document).order_by(Document.created_at)).all())
+
+
+def load_chunks(document: Document) -> list[Chunk]:
+    """The document's chunks. An FAQ list gives one chunk per question
+    (never split); web pages and PDFs are split into sections, then chunks."""
+    if document.document_type == DocumentType.faq:
+        return faq_processor.faq_chunks(faq_processor.read_faq(document.file.data).entries, document.title)
+    return chunk_sections(load_sections(document))
 
 
 def load_sections(document: Document) -> list[Section]:

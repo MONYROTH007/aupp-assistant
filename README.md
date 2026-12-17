@@ -1,6 +1,6 @@
 # AUPP Assistant
 
-A retrieval-augmented (RAG) chatbot that answers questions about the American University of Phnom Penh using only official AUPP web pages and PDFs, with source citations.
+A retrieval-augmented (RAG) chatbot that answers questions about the American University of Phnom Penh using only official AUPP web pages and PDFs, and the AUPP Student Portal FAQ lists (with AUPP's permission), with source citations.
 
 **Status:** all 7 stages complete (15 December 2026). Live (deployed 14 December 2026): chat at https://aupp-assistant.vercel.app, API at https://aupp-assistant-api.onrender.com (staff login at `/admin`). Documentation: [architecture](docs/architecture.md), [API](docs/api.md), [evaluation](docs/evaluation.md), [deployment](docs/deployment.md).
 
@@ -49,6 +49,7 @@ Open http://localhost:8000/api/health, or the interactive API docs at http://loc
 
 If port 8000 is already used by another program, start the API with
 `uvicorn app.main:app --reload --port 8001` and use port 8001 in the URLs.
+.venv/Scripts/python.exe -m uvicorn app.main:app --reload --port 8001
 
 On Windows, `--reload` sometimes fails to finish reloading after a code change,
 and the old code keeps answering. If a change seems to have no effect, stop the
@@ -207,7 +208,7 @@ aupp-assistant/
 │   │   └── scripts/        create_admin, ingest_seed
 │   ├── tests/              pytest tests
 │   ├── eval/               questions.json, run_eval.py, results/
-│   ├── alembic/            Database migrations (0001–0003)
+│   ├── alembic/            Database migrations (0001–0005)
 │   ├── requirements.txt
 │   ├── requirements-local.txt  Extra packages for local embeddings (dev only)
 │   └── .env.example
@@ -223,7 +224,7 @@ From `backend/` with the venv active and PostgreSQL running:
 ```bash
 pytest                       # 63 tests: cleaner, chunker, threshold refusal, answer cache,
                              # retries, admin auth guard (no AI API calls)
-python -m eval.run_eval      # 41 questions against the running API (about 4 minutes)
+python -m eval.run_eval      # 47 questions against the running API (about 4 minutes)
 ```
 
 The evaluation reports retrieval hit rate, answer keyword match, refusal

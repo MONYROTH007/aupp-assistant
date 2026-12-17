@@ -11,10 +11,74 @@ const STATUS_STYLE: Record<AdminDocument["status"], string> = {
   failed: "bg-red-50 text-red-800 dark:bg-red-950 dark:text-red-300",
 };
 const STATUS_ICON: Record<AdminDocument["status"], string> = { indexed: "✓", pending: "…", failed: "✕" };
+const TYPE_LABEL: Record<AdminDocument["document_type"], string> = { webpage: "Web page", pdf: "PDF", faq: "FAQ list" };
+// The portal lists FAQ answers cite, with the title each is usually imported
+// under (suggested in the form; any title can be typed). Keep the urls in step
+// with PORTAL_LISTS in backend/app/services/faq_processor.py.
+const PORTAL_LISTS = [
+  {
+    title: "AUPP Student Portal FAQ",
+    label: "Student Portal: FAQs",
+    url: "https://aupp.sharepoint.com/sites/Student_Portal/Lists/FAQs/AllItems.aspx",
+  },
+  {
+    title: "Academic Advising FAQ",
+    label: "Student Portal: Academic Advising FAQs",
+    url: "https://aupp.sharepoint.com/sites/Student_Portal/Lists/Academic%20Advising%20FAQs/AllItems.aspx",
+  },
+];
+const FAQ_TITLES = PORTAL_LISTS.map((list) => list.title);
+const ADVISING_URL = PORTAL_LISTS[1].url;
+// The select's value for "Another portal address…" (the address is typed below it).
+const OTHER_LIST = "other";
+
+/** A portal list's name, or the address itself if it isn't one of PORTAL_LISTS. */
+function listLabel(url: string): string {
+  return PORTAL_LISTS.find((list) => list.url === url)?.label ?? url;
+}
+
+interface FaqUploadCheck {
+  /** The FAQ document this upload replaces (same title, any letter case), if any. */
+  replaces: AdminDocument | null;
+  /** The list this title should cite: the replaced FAQ's own, or the suggested one for the title. */
+  expectedUrl: string | null;
+  /** Reasons to stop and look before uploading; the admin may still go on. */
+  warnings: string[];
+}
+
+/**
+ * The FAQ safeguard (added 17 Dec 2026, after the Academic Advising file was
+ * uploaded under the Student Portal FAQ's title and replaced its 38 questions).
+ * The title decides which FAQ is replaced, so the form shows which one, and
+ * warns when the file, title and portal list don't seem to belong together.
+ */
+function checkFaqUpload(
+  fileName: string,
+  title: string,
+  sourceUrl: string,
+  faqDocuments: AdminDocument[],
+): FaqUploadCheck {
+  const key = title.trim().toLowerCase();
+  const replaces = key ? (faqDocuments.find((doc) => doc.title.toLowerCase() === key) ?? null) : null;
+  // FAQs uploaded before 17 Dec 2026 still have an /api/... link: only a portal link tells us anything.
+  const ownUrl = replaces?.source_url.startsWith("https://") ? replaces.source_url : null;
+  const expectedUrl = ownUrl ?? PORTAL_LISTS.find((list) => list.title.toLowerCase() === key)?.url ?? null;
+
+  const warnings: string[] = [];
+  if (sourceUrl && expectedUrl && sourceUrl !== expectedUrl) {
+    warnings.push(
+      `"${title.trim()}" ${ownUrl ? "cites" : "usually cites"} ${listLabel(expectedUrl)}, but you chose ${listLabel(sourceUrl)}.`,
+    );
+  }
+  if (/advising/i.test(fileName) && sourceUrl && sourceUrl !== ADVISING_URL) {
+    warnings.push(`The file "${fileName}" looks like the Academic Advising list, but you chose ${listLabel(sourceUrl)}.`);
+  }
+  return { replaces, expectedUrl, warnings };
+}
 
 /**
  * The knowledge base: every document with its status, version, last indexed
- * time and chunk count; upload a PDF, re-index one or all seed sources, see a
+ * time and chunk count; upload a PDF or import an FAQ list (CSV), re-index one or all seed sources, see a
  * document's chunks, delete it, and read the ingestion log. While anything is
  * being indexed the list is reloaded every few seconds.
  */
@@ -62,7 +126,7 @@ export default function DocumentsPanel() {
   }
 
   function remove(doc: AdminDocument) {
-    const what = doc.is_upload ? "this uploaded PDF" : "this document (it will come back if all seed sources are refreshed)";
+    const what = doc.is_upload ? `this uploaded ${doc.document_type === "faq" ? "FAQ list" : "PDF"}` : "this document (it will come back if all seed sources are refreshed)";
     if (!window.confirm(`Delete "${doc.title}"?\n\nThis removes ${what} and all its chunks from the search index.`)) return;
     run(() => api.deleteDocument(doc.id), `Deleted "${doc.title}".`);
   }
@@ -77,12 +141,18 @@ export default function DocumentsPanel() {
 
   return (
     <div className="space-y-6">
-      <UploadForm onUpload={(file, title) => run(() => api.uploadPdf(file, title))} busy={anyPending} />
+      <UploadForm
+        faqDocuments={documents.filter((doc) => doc.document_type === "faq")}
+        onUpload={(file, title, kind, sourceUrl) =>
+          run(() => (kind === "faq" ? api.uploadFaq(file, title, sourceUrl) : api.uploadPdf(file, title)))
+        }
+        busy={anyPending}
+      />
 
       {notice && (
         <p
           role={notice.error ? "alert" : "status"}
-          className={`rounded-md px-3 py-2 text-sm ${
+          className={`whitespace-pre-line rounded-md px-3 py-2 text-sm ${
             notice.error
               ? "bg-red-50 text-red-800 dark:bg-red-950 dark:text-red-300"
               : "bg-blue-50 text-blue-900 dark:bg-slate-800 dark:text-slate-100"
@@ -155,7 +225,7 @@ export default function DocumentsPanel() {
                       {doc.title}
                     </a>
                     <div className="text-xs text-slate-500 dark:text-slate-400">
-                      {doc.document_type === "pdf" ? "PDF" : "Web page"}
+                      {TYPE_LABEL[doc.document_type]}
                       {doc.is_upload && " · uploaded"}
                     </div>
                     {doc.status === "failed" && doc.last_message && (
@@ -208,20 +278,83 @@ export default function DocumentsPanel() {
   );
 }
 
-function UploadForm({ onUpload, busy }: { onUpload: (file: File, title: string) => Promise<void>; busy: boolean }) {
+type UploadKind = "pdf" | "faq";
+
+/** What the chosen file is, from its name: a PDF, an FAQ list (CSV), or neither. */
+function kindOf(file: File | null): UploadKind | "other" | null {
+  if (!file) return null;
+  const name = file.name.toLowerCase();
+  return name.endsWith(".pdf") ? "pdf" : name.endsWith(".csv") ? "faq" : "other";
+}
+
+const UPLOAD_HINTS: Record<UploadKind | "none" | "other", string> = {
+  none:
+    "A PDF of an official AUPP document, or a Student Portal FAQ list exported from SharePoint as CSV " +
+    "(Export > Export to CSV).",
+  pdf: "PDF, max 20 MB. Uploading a file with the same name as an earlier upload replaces it.",
+  faq:
+    "FAQ list (CSV), max 2 MB. Give it a title and the portal list answers will cite: importing with the same " +
+    "title as an earlier FAQ replaces it. " +
+    "Rows naming a person or a mobile number are listed, and nothing is imported until they are fixed.",
+  other: "Please choose a PDF or a CSV file.",
+};
+
+/**
+ * One uploader for both kinds of file. The chosen file decides the rest: a PDF
+ * goes to /api/documents/upload (title optional), a CSV to
+ * /api/documents/upload-faq (title required, as it names the FAQ list).
+ */
+function UploadForm({
+  onUpload,
+  busy,
+  faqDocuments,
+}: {
+  onUpload: (file: File, title: string, kind: UploadKind, sourceUrl: string) => Promise<void>;
+  busy: boolean;
+  /** The FAQ documents already indexed, to show what an FAQ upload replaces. */
+  faqDocuments: AdminDocument[];
+}) {
   const [file, setFile] = useState<File | null>(null);
   const [title, setTitle] = useState("");
   const [sending, setSending] = useState(false);
+  // FAQ only: the portal list answers will cite (a PORTAL_LISTS url, or OTHER_LIST + otherUrl).
+  const [list, setList] = useState("");
+  const [otherUrl, setOtherUrl] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
+  const kind = kindOf(file);
+  const isFaq = kind === "faq";
+  const sourceUrl = list === OTHER_LIST ? otherUrl.trim() : list;
+  const ready = (kind === "pdf" || (isFaq && title.trim() !== "" && sourceUrl !== "")) && !sending && !busy;
+  const faqCheck = isFaq && file ? checkFaqUpload(file.name, title, sourceUrl, faqDocuments) : null;
+
+  /** A known FAQ title fills in its portal list, unless one is already chosen. */
+  function changeTitle(value: string) {
+    setTitle(value);
+    if (!isFaq || list !== "" || !file) return;
+    const { expectedUrl } = checkFaqUpload(file.name, value, "", faqDocuments);
+    if (!expectedUrl) return;
+    if (PORTAL_LISTS.some((option) => option.url === expectedUrl)) {
+      setList(expectedUrl);
+    } else {
+      setList(OTHER_LIST);
+      setOtherUrl(expectedUrl);
+    }
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (!file) return;
+    if (!file || !ready || (kind !== "pdf" && kind !== "faq")) return;
+    if (faqCheck && faqCheck.warnings.length > 0) {
+      const replacing = faqCheck.replaces ? `\n\nThis replaces all ${faqCheck.replaces.chunk_count} questions of "${faqCheck.replaces.title}".` : "";
+      if (!window.confirm(`${faqCheck.warnings.join("\n")}${replacing}\n\nUpload anyway?`)) return;
+    }
     setSending(true);
-    await onUpload(file, title);
+    await onUpload(file, title, kind, sourceUrl);
     setSending(false);
     setFile(null);
     setTitle("");
+    setList("");
+    setOtherUrl("");
     if (fileInput.current) fileInput.current.value = "";
   }
 
@@ -232,10 +365,14 @@ function UploadForm({ onUpload, busy }: { onUpload: (file: File, title: string) 
       className="rounded-xl border border-slate-200 p-4 dark:border-slate-800"
     >
       <h3 id="upload-heading" className="font-semibold">
-        Upload a PDF
+        Upload a PDF or FAQ (CSV)
       </h3>
-      <p className="mb-3 text-xs text-slate-500 dark:text-slate-400">
-        Official AUPP documents only. Uploading a file with the same name as an earlier upload replaces it.
+      <p
+        id="upload-hint"
+        aria-live="polite"
+        className={`mb-3 text-xs ${kind === "other" ? "text-red-700 dark:text-red-400" : "text-slate-500 dark:text-slate-400"}`}
+      >
+        {UPLOAD_HINTS[kind ?? "none"]}
       </p>
       <div className="flex flex-wrap items-end gap-3">
         <div>
@@ -246,31 +383,102 @@ function UploadForm({ onUpload, busy }: { onUpload: (file: File, title: string) 
             id="upload-file"
             ref={fileInput}
             type="file"
-            accept="application/pdf,.pdf"
+            accept="application/pdf,.pdf,text/csv,.csv"
+            aria-describedby="upload-hint"
             onChange={(e) => setFile(e.target.files?.[0] ?? null)}
             className="block text-sm file:mr-3 file:rounded-md file:border-0 file:bg-slate-100 file:px-3 file:py-1.5 file:text-sm dark:file:bg-slate-800 dark:file:text-slate-100"
           />
         </div>
         <div className="min-w-48 flex-1">
           <label htmlFor="upload-title" className="mb-1 block text-sm font-medium">
-            Title <span className="font-normal text-slate-500">(optional)</span>
+            Title{" "}
+            <span className="font-normal text-slate-500">{isFaq ? "(required for an FAQ)" : "(optional)"}</span>
           </label>
           <input
             id="upload-title"
             value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            placeholder="Defaults to the file name"
+            onChange={(e) => changeTitle(e.target.value)}
+            list={isFaq ? "faq-titles" : undefined}
+            required={isFaq}
+            maxLength={255}
+            placeholder={isFaq ? "e.g. AUPP Student Portal FAQ" : "Defaults to the file name"}
             className="block w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
           />
+          <datalist id="faq-titles">
+            {FAQ_TITLES.map((option) => (
+              <option key={option} value={option} />
+            ))}
+          </datalist>
         </div>
+        {isFaq && (
+          <div className="min-w-48 flex-1">
+            <label htmlFor="upload-list" className="mb-1 block text-sm font-medium">
+              Source on the portal
+            </label>
+            <select
+              id="upload-list"
+              value={list}
+              onChange={(e) => setList(e.target.value)}
+              required
+              className="block w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
+            >
+              <option value="" disabled>
+                Choose the list answers will cite
+              </option>
+              {PORTAL_LISTS.map((option) => (
+                <option key={option.url} value={option.url}>
+                  {option.label}
+                </option>
+              ))}
+              <option value={OTHER_LIST}>Another portal address…</option>
+            </select>
+            {list === OTHER_LIST && (
+              <>
+                <label htmlFor="upload-other-url" className="sr-only">
+                  Portal address
+                </label>
+                <input
+                  id="upload-other-url"
+                  type="url"
+                  value={otherUrl}
+                  onChange={(e) => setOtherUrl(e.target.value)}
+                  required
+                  maxLength={1000}
+                  placeholder="https://aupp.sharepoint.com/sites/Student_Portal/…"
+                  className="mt-2 block w-full rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm dark:border-slate-700 dark:bg-slate-900"
+                />
+              </>
+            )}
+          </div>
+        )}
         <button
           type="submit"
-          disabled={!file || sending || busy}
+          disabled={!ready}
           className="rounded-lg bg-blue-900 px-4 py-1.5 text-sm font-medium text-white hover:bg-blue-800 disabled:opacity-50 dark:bg-blue-600 dark:hover:bg-blue-500"
         >
           {sending ? "Uploading…" : "Upload and index"}
         </button>
       </div>
+      {faqCheck && title.trim() !== "" && (
+        <div aria-live="polite" className="mt-3 space-y-1 text-sm">
+          <p className="text-slate-600 dark:text-slate-400">
+            {faqCheck.replaces
+              ? `Replaces "${faqCheck.replaces.title}" (${faqCheck.replaces.chunk_count} questions now${
+                  faqCheck.replaces.source_url.startsWith("https://") ? `, cites ${listLabel(faqCheck.replaces.source_url)}` : ""
+                }).`
+              : "Adds a new FAQ list."}
+          </p>
+          {faqCheck.warnings.map((warning) => (
+            <p
+              key={warning}
+              role="alert"
+              className="rounded-md bg-amber-50 px-3 py-2 text-amber-900 dark:bg-amber-950 dark:text-amber-200"
+            >
+              ⚠ {warning} Check that the file, title and list belong together: the title decides which FAQ is replaced.
+            </p>
+          ))}
+        </div>
+      )}
     </form>
   );
 }

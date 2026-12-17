@@ -4,6 +4,8 @@ export interface Source {
   url: string;
   page_number: number | null;
   section_title: string | null;
+  /** "webpage", "pdf" or "faq"; missing in answers saved before 17 Dec 2026. */
+  document_type?: string | null;
 }
 
 export type FeedbackRating = "helpful" | "not_helpful";
