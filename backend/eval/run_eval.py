@@ -5,13 +5,15 @@ Usage, from backend/ with the venv active and the API running:
     python -m eval.run_eval --api-url http://127.0.0.1:8000 --delay 4
 
 For each question it measures:
-  - retrieval hit: one of the top-5 chunks contains an expected keyword. The
+  - retrieval hit: the chunks found contain an expected keyword, and every
+    required one (required_keywords, for "list all" questions). The
     retriever is called directly (in this process, with backend/.env), because
     /api/chat doesn't return chunk text, and returns no sources when it refuses.
     So backend/.env must use the same embedding model and index as the API.
   - best distance: the closest chunk's cosine distance, used to tune
     RETRIEVAL_MAX_DISTANCE (questions further away than that are refused).
-  - answer keyword match: the answer from POST /api/chat contains an expected keyword.
+  - answer keyword match: the answer from POST /api/chat contains an expected keyword,
+    every required one, and none of the forbidden_keywords.
   - refusal accuracy: the bot refused exactly the questions it should refuse.
   - latency of POST /api/chat.
 
@@ -60,12 +62,30 @@ def contains_any(text: str, keywords: list[str]) -> bool:
     return any(keyword.lower() in text for keyword in keywords)
 
 
+def contains_all(text: str, keywords: list[str]) -> bool:
+    text = text.lower()
+    return all(keyword.lower() in text for keyword in keywords)
+
+
+def answer_is_right(answer: str, item: dict) -> bool:
+    """One expected keyword, every required one (for lists), and no forbidden one
+    (e.g. "was April" for a date that is still to come)."""
+    return (
+        contains_any(answer, item["expected_keywords"])
+        and contains_all(answer, item.get("required_keywords", []))
+        and not contains_any(answer, item.get("forbidden_keywords", []))
+    )
+
+
 def evaluate(item: dict, client: httpx.Client) -> Result:
     question, keywords, should_refuse = item["question"], item["expected_keywords"], item["should_refuse"]
 
     chunks = retrieve(question)
     best_distance = round(chunks[0].distance, 3) if chunks else None
-    retrieval_hit = None if should_refuse else any(contains_any(chunk.text, keywords) for chunk in chunks)
+    found_text = "\n".join(chunk.text for chunk in chunks)
+    retrieval_hit = None if should_refuse else (
+        contains_any(found_text, keywords) and contains_all(found_text, item.get("required_keywords", []))
+    )
 
     started = time.perf_counter()
     try:
@@ -84,7 +104,7 @@ def evaluate(item: dict, client: httpx.Client) -> Result:
         was_refusal=was_refusal,
         refusal_correct=was_refusal == should_refuse,
         retrieval_hit=retrieval_hit,
-        answer_match=None if should_refuse else contains_any(body["answer"], keywords),
+        answer_match=None if should_refuse else answer_is_right(body["answer"], item),
         best_distance=best_distance,
         latency_seconds=latency,
     )

@@ -18,6 +18,10 @@ data/chroma-neon/
 data/chroma-eval/
 data/uploads/
 
+# Tests and evaluation results (kept on this computer only)
+backend/tests/
+backend/eval/results/
+
 # Node
 node_modules/
 dist/

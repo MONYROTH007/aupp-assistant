@@ -2,12 +2,16 @@
 
 ## What is measured
 
-`backend/eval/questions.json` has 47 questions: 40 that the official AUPP
-sources answer (six of them, added 17 Dec 2026, from the Student Portal FAQ
-lists), each with `expected_keywords` taken from the indexed AUPP
-pages, and 7 that the bot should refuse (`should_refuse: true`): general
+`backend/eval/questions.json` has 54 questions: 46 that the official AUPP
+sources answer (six added 17 Dec 2026 from the Student Portal FAQ lists, six
+more on 22 Dec 2026), each with `expected_keywords` taken from the indexed AUPP
+pages, and 8 that the bot should refuse (`should_refuse: true`): general
 knowledge, coding, weather, a personal record ("What is my GPA?"), another
-university's fees, and a recipe.
+university's fees, a recipe, and a request for its instructions.
+
+Two optional fields make a check stricter (22 Dec 2026): `required_keywords`
+must all appear (a list with an item missing used to pass), and none of the
+`forbidden_keywords` may (e.g. "has passed" for a date still to come).
 
 `python -m eval.run_eval` reports four numbers:
 
@@ -231,6 +235,34 @@ came back from Postgres with their portal links, in about 9 seconds, with no
 embedding calls. Not yet re-run with Gemini; `EVAL` in `assistant_info.py`
 still quotes the 15 December Gemini run.
 
+### Live run and fixes (22 December 2026)
+
+Live site (Gemini, Render, 115 documents / 1093 chunks), the 47 questions of
+17 December. Render was still starting for the first 15, so those were asked
+again afterwards and the results combined; the CSV
+(`eval-20261222-161136.csv`) has only the first pass.
+
+| Metric | Live, before the fixes | Fixed code, local API + live Gemini index, 54 questions |
+|---|---|---|
+| Retrieval hit rate | 40/40 (100%) | 44/46 (96%) |
+| Answer keyword match | 39/40 (98%) | 44/45 (98%) |
+| Refusal accuracy | 47/47 (100%) | 53/53 (100%) |
+| Average latency | about 6 s | 2.64 s (not on Render) |
+
+The second column is `eval-20261222-163353.csv`; one question got a "busy"
+error and is not counted (it was answered when asked again). Reading the
+answers showed problems the scores hid: scholarships missing from the list,
+"Can I still apply for the Techo scholarship?" refused, "Since AUPP is free…"
+refused instead of corrected, and April 2027 described as past. All four are
+fixed. The date wording and answer openings were changed after the 54-question
+run and checked separately (two date questions, five times each: 10/10 right).
+
+Still missing: the Master of Science in Artificial Intelligence in "What
+master's degrees does AUPP offer?" (its page ranks about 37th). The 2026–2027
+catalog lists all the master's degrees but is not in the live index yet.
+A local run (bge-small) the same day, before the fixes: 92% / 92% / 96%, 4.34 s
+(`eval-20261222-153323.csv`).
+
 ### Misses, and why
 
 | Question | What happened | Cause |
@@ -318,7 +350,7 @@ documents):
 
 ## Tests
 
-`pytest` (from `backend/`, PostgreSQL running) runs 296 tests in about 15 seconds:
+`pytest` (from `backend/`, PostgreSQL running) runs 304 tests in about 15 seconds:
 the cleaner, the chunker, the threshold refusal (the LLM is replaced by a fake,
 so no API calls), the retry of busy errors, the auth guard on every admin
 route, the cold start (chat waits while the index is restored), and the

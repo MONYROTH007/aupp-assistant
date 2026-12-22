@@ -304,6 +304,9 @@ def ingest_document(db: Session, document: Document) -> IngestionLog:
         else:
             # Embed before deleting anything: if embedding fails, the previous
             # version of the document stays searchable.
+            # End the transaction first: a big PDF takes minutes to embed, and Neon
+            # closes a connection left idle in a transaction for 5 minutes.
+            db.commit()
             embeddings = embed_in_batches([chunk.text for chunk in chunks])
             _replace_chunks(db, document, chunks, embeddings)
             answer_cache.clear()  # cached answers may quote the old text
