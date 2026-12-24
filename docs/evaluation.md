@@ -2,10 +2,10 @@
 
 ## What is measured
 
-`backend/eval/questions.json` has 54 questions: 46 that the official AUPP
+`backend/eval/questions.json` has 54 questions: 45 that the official AUPP
 sources answer (six added 17 Dec 2026 from the Student Portal FAQ lists, six
 more on 22 Dec 2026), each with `expected_keywords` taken from the indexed AUPP
-pages, and 8 that the bot should refuse (`should_refuse: true`): general
+pages, and 9 that the bot should refuse (`should_refuse: true`): general
 knowledge, coding, weather, a personal record ("What is my GPA?"), another
 university's fees, a recipe, and a request for its instructions.
 
@@ -263,6 +263,25 @@ catalog lists all the master's degrees but is not in the live index yet.
 A local run (bge-small) the same day, before the fixes: 92% / 92% / 96%, 4.34 s
 (`eval-20261222-153323.csv`).
 
+### Live run with the catalog (23 December 2026)
+
+Live site, 1558 chunks (the 2026-2027 catalog added 465), 54 questions,
+`eval-20261223-153643.csv`: retrieval 46/46 (100%), keyword match 45/46 (98%),
+refusal accuracy 51/54 (94%), 4.14 s. The master's list is now complete (the MSc
+in Artificial Intelligence comes from the catalog). Three questions counted as refused:
+
+- Student loan interest and scholarship credit load: right answers without a
+  citation, which `is_refusal()` counts as refusals. Repeating the citation rule
+  after the context (`CITATION_REMINDER`) fixed it: the loan question was
+  uncited in 6 of 8 tries with the old prompt, 3 of 7 with a stronger rule 1
+  only, and 0 of 14 with the reminder.
+- The Khmer tuition question: called off-topic. The assistant is English only, so
+  Khmer questions now get a fixed reply asking for English, and this question is
+  now expected to be refused (45 answerable + 9 should-refuse from here on, so
+  later scores are not directly comparable with this run).
+
+Not yet re-run on the live site with these fixes.
+
 ### Misses, and why
 
 | Question | What happened | Cause |
@@ -350,7 +369,7 @@ documents):
 
 ## Tests
 
-`pytest` (from `backend/`, PostgreSQL running) runs 304 tests in about 15 seconds:
+`pytest` (from `backend/`, PostgreSQL running) runs 318 tests in about 15 seconds:
 the cleaner, the chunker, the threshold refusal (the LLM is replaced by a fake,
 so no API calls), the retry of busy errors, the auth guard on every admin
 route, the cold start (chat waits while the index is restored), and the

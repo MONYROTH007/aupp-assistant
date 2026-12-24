@@ -124,6 +124,8 @@ Rules:
 >
 > An answer that starts with this text counts as a refusal (no sources), even if the model adds a citation after it. With the old free wording the model sometimes wrote "I can only answer AUPP questions [4]"; the citation made the app treat it as an answer and show sources under it (found by the evaluation's weather question).
 
+> **Updated 23 December 2026:** the citation rule is repeated after the numbered context, because one-sentence answers often had no citation. Questions in Khmer get a fixed reply, in Khmer and English, asking the visitor to use English (no LLM call).
+
 # Streaming (SSE)
 
 **Backend.** `POST /api/chat/stream` returns `StreamingResponse(media_type="text/event-stream")` with the header `X-Accel-Buffering: no`. It sends these events, in this order:

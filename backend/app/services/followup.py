@@ -5,12 +5,11 @@ on its own, so searching for it finds the wrong chunks, even though the answer
 prompt has the conversation. When the conversation has an earlier real question
 AND the new one looks dependent on it, one LLM call rewrites it into a
 standalone question ("How much is tuition for master's programs?"), and the
-search uses that.
+search and the answer prompt use that (the prompt since 24 Dec 2026).
 
-Only the search uses the rewrite. The chat, the database (so analytics) and the
-answer prompt keep the visitor's own wording. If the rewrite fails for any
+The chat and the database (so analytics) keep the visitor's own wording. If the rewrite fails for any
 reason (busy, daily limit, empty or odd output), the original question is
-searched, as before.
+used, as before.
 """
 
 import logging

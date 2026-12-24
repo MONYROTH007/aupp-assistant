@@ -70,12 +70,22 @@ latest Gemini evaluation (constant `EVAL`, with its date), and the limitations
 (English only, may be wrong, check important details with AUPP). No sources, no
 suggestions, never a refusal.
 
+Questions in Khmer (more Khmer than Latin letters) get a fixed reply in Khmer and
+English asking for English (`intents.KHMER_REPLY`), with three `suggestions`, no
+embedding and no LLM. Counted as a refusal, so analytics show the demand.
+
 Follow-ups: when the conversation already has a real question and the new one
 looks dependent (5 words or fewer, or contains it / that / this / they / there /
 those / what about…), one extra LLM call rewrites it into a standalone question
-(`services/followup.py`), and only the search uses the rewrite. The chat, the
-saved message (analytics) and the answer prompt keep the visitor's wording. If
-the rewrite fails (busy, daily limit, odd output), the original is searched.
+(`services/followup.py`), used for the search and in the answer prompt. The chat
+and the saved message (analytics) keep the visitor's wording. If the rewrite
+fails (busy, daily limit, odd output), the original is used.
+
+Faculties and majors ("What majors does AUPP offer?", "Tell me about the Faculty
+of Law", "What dual degree programs are there?") are not searched for: the server
+writes the full list of degrees, with citations, from a checked table
+(`services/programs.py`). For several faculties there is no embedding and no LLM
+call; for one faculty the LLM writes a short introduction from the faculty's page.
 
 Overview questions (the whole message, e.g. "Tell me about AUPP", "What is
 AUPP?", "overview", "everything about AUPP") are answered by the LLM from fixed

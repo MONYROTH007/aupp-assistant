@@ -9,6 +9,7 @@ from app.schemas import Source
 from app.seed_sources import SEED_SOURCES
 from app.services.dates import current_and_next_semester, today_in_cambodia
 from app.services.embedder import embed_question
+from app.services.programs import program_chunks, program_request
 from app.services.vector_store import get_collection
 
 # "next semester", "this term", "the upcoming semester", ...
@@ -30,6 +31,57 @@ SCHOLARSHIP_PAGES = [
 # The section with a scholarship's opening and closing dates.
 APPLICATION_PERIOD = "> Application Period"
 
+# Pages are cut into small sections, so the top 5 often held only part of an answer
+# (24 Dec 2026: 22 of 100 test answers were incomplete). The text around them is added:
+# the whole page for the best web pages, the chunks before and after for PDFs and long pages.
+WHOLE_PAGES = 2
+WHOLE_PAGE_MAX_CHUNKS = 20
+MAX_ADDED_CHUNKS = 24
+
+def _page_url(title: str) -> str:
+    return next(source.url for source in SEED_SOURCES if source.title == title)
+
+
+# Topics whose official page the search can miss (found by tests on 24 Dec 2026):
+# the page is added whenever the question names the topic.
+TOPIC_PAGES = [
+    # The address is a bare line, ranked below pages that talk about the campus.
+    (
+        r"\baddress\b|\blocation\b|\blocated\b"
+        r"|\bwhere(?: is|'s|’s| are) (?:aupp|the (?:campus|university|school)|you)\b",
+        _page_url("Contact Us"),
+    ),
+    # The full document list (with the transcript) for each kind of high school.
+    (
+        r"^(?!.*\b(?:master|mba|llm|mls|graduate|postgraduate|scholarship|loan))"
+        r"(?=.*\b(?:bachelor|undergraduate|admission|apply|application))"
+        r".*\b(?:documents?|requirements?|criteria)\b",
+        _page_url("Admission Criteria"),
+    ),
+    # Every admission page mentions the test; only this one describes it.
+    (r"\bEPT\b|\bplacement test\b", _page_url("AUPP English Placement Test")),
+    (r"\bforeign(?:er|ers)?\b|\binternational (?:student|applicant)s?\b|\boverseas\b", _page_url("International Students")),
+]
+
+# Passages that contradict the figure chosen for the answer; chunks with one are left out.
+# (Told to prefer the website's figure, the LLM still gave both in 3 of 4 tests.)
+OVERRULED = (
+    # Catalog 2026-2027, page 10. The FAQs page says 10%: use that for now (24 Dec 2026).
+    "the second could get a 10-50% remission",
+)
+
+# Short names the search doesn't understand, written out for the search only.
+SHORT_NAMES = {
+    "EPT": "English Placement Test",
+    "EPP": "English Preparatory Program",
+    "GEPP": "Graduate English Preparatory Program",
+    "LLM": "Master of Laws",
+    "MLS": "Master of Legal Studies",
+    "ETL": "Emerging Technology Lab",
+    "SGA": "Student Government Association",
+    "SOC": "Security Operations Center",
+}
+
 
 @dataclass
 class RetrievedChunk:
@@ -37,6 +89,8 @@ class RetrievedChunk:
     # Cosine distance: 0 = same meaning; larger = less related.
     distance: float
     source: Source
+    # Its place in its document.
+    index: int | None = None
 
 
 def retrieve(question: str) -> list[RetrievedChunk]:
@@ -48,14 +102,24 @@ def retrieve(question: str) -> list[RetrievedChunk]:
 
     For questions about scholarships in general, the best chunk of every
     scholarship page and its application dates are added after the top-k (see _scholarship_chunks).
+
+    For other questions, the text around the top-k is added after them (see _surrounding_chunks).
+
+    General questions about faculties and majors aren't searched: they get fixed
+    chunks of the current program pages (see services/programs.py).
     """
     settings = get_settings()
     collection = get_collection()
     if collection.count() == 0:
         return []
 
+    if request := program_request(question):
+        if chosen := program_chunks(collection, request):
+            # Chosen, not searched for, so there is no distance: 0 passes the threshold.
+            return [RetrievedChunk(text, 0.0, _to_source(metadata)) for text, metadata in chosen]
+
     query = {
-        "query_embeddings": [list(embed_question(question))],
+        "query_embeddings": [list(embed_question(with_full_names(question)))],
         "n_results": settings.retrieval_top_k,
         "include": ["documents", "metadatas", "distances"],
     }
@@ -70,7 +134,44 @@ def retrieve(question: str) -> list[RetrievedChunk]:
     if SCHOLARSHIP_LIST.search(question):
         found = {chunk.text for chunk in chunks}
         chunks += [chunk for chunk in _scholarship_chunks(collection, query) if chunk.text not in found]
-    return chunks
+        return chunks
+    return chunks + _surrounding_chunks(collection, question, chunks)
+
+
+def with_full_names(question: str) -> str:
+    """"tell me about the EPT" -> "tell me about the English Placement Test (EPT)"."""
+    pattern = rf"\b({'|'.join(SHORT_NAMES)})\b"
+    return re.sub(pattern, lambda m: f"{SHORT_NAMES[m[0].upper()]} ({m[0].upper()})", question, flags=re.IGNORECASE)
+
+
+def _surrounding_chunks(collection, question: str, chunks: list[RetrievedChunk]) -> list[RetrievedChunk]:
+    """Text around the chunks found, so the answer can be complete. No embedding.
+    Added after the top-k, so the closest chunk (for the threshold) stays first."""
+    added: list[RetrievedChunk] = []
+    seen = {(chunk.source.url, chunk.text) for chunk in chunks}
+
+    def add(where: dict, distance: float, limit: int | None = None) -> None:
+        found = collection.get(where=where, include=["documents", "metadatas"])
+        rows = sorted(zip(found["documents"], found["metadatas"]), key=lambda row: row[1].get("chunk_index", 0))
+        if limit is not None and len(rows) > limit:
+            return
+        for text, metadata in rows:
+            source = _to_source(metadata)
+            if (source.url, text) not in seen and not _is_overruled(text) and len(added) < MAX_ADDED_CHUNKS:
+                seen.add((source.url, text))
+                added.append(RetrievedChunk(text, distance, source))
+
+    for pattern, url in TOPIC_PAGES:
+        if re.search(pattern, question, re.IGNORECASE):
+            add({"source_url": url}, chunks[0].distance)
+    pages = list(dict.fromkeys(chunk.source.url for chunk in chunks if chunk.source.document_type == "webpage"))
+    for url in pages[:WHOLE_PAGES]:
+        add({"source_url": url}, chunks[0].distance, limit=WHOLE_PAGE_MAX_CHUNKS)
+    for chunk in chunks:
+        if chunk.source.document_type != "faq" and chunk.index is not None:  # an FAQ row is complete
+            near = [chunk.index - 1, chunk.index + 1]
+            add({"$and": [{"source_url": chunk.source.url}, {"chunk_index": {"$in": near}}]}, chunk.distance)
+    return added
 
 
 def _scholarship_chunks(collection, query: dict) -> list[RetrievedChunk]:
@@ -111,11 +212,16 @@ def semesters_meant(question: str, today: date | None = None) -> list[str]:
 
 def _to_chunks(result: dict) -> list[RetrievedChunk]:
     return [
-        RetrievedChunk(text=text, distance=distance, source=_to_source(metadata))
+        RetrievedChunk(text=text, distance=distance, source=_to_source(metadata), index=metadata.get("chunk_index"))
         for text, metadata, distance in zip(
             result["documents"][0], result["metadatas"][0], result["distances"][0]
         )
+        if not _is_overruled(text)
     ]
+
+
+def _is_overruled(text: str) -> bool:
+    return any(passage in text for passage in OVERRULED)
 
 
 def _to_source(metadata: dict) -> Source:

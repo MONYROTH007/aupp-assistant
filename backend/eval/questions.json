@@ -391,12 +391,68 @@
     "should_refuse": false
   },
   {
-    "question": "តើថ្លៃសិក្សានៅ AUPP ប៉ុន្មាន?",
+    "question": "Tell me about the Faculty of Digital Technologies",
     "expected_keywords": [
-      "3,000",
-      "6,000"
+      "Digital Technologies"
+    ],
+    "required_keywords": [
+      "Artificial Intelligence",
+      "Computer Science",
+      "Cybersecurity",
+      "Data Analytics",
+      "Digital Infrastructure",
+      "Information and Communications Technology",
+      "Interactive App Design",
+      "Software Development",
+      "Fort Hays"
     ],
     "should_refuse": false
+  },
+  {
+    "question": "What majors does AUPP offer?",
+    "expected_keywords": [
+      "Bachelor"
+    ],
+    "required_keywords": [
+      "Artificial Intelligence",
+      "Computer Science",
+      "Cybersecurity",
+      "Data Analytics",
+      "Digital Infrastructure",
+      "Information and Communications Technology",
+      "Interactive App Design",
+      "Software Development",
+      "Business Administration",
+      "Communication",
+      "Emerging Technologies in Society",
+      "Law",
+      "International Relations",
+      "Political Science",
+      "Legal Studies"
+    ],
+    "should_refuse": false
+  },
+  {
+    "question": "What dual degree programs does AUPP offer?",
+    "expected_keywords": [
+      "University of Arizona"
+    ],
+    "required_keywords": [
+      "Fort Hays",
+      "Data Analytics",
+      "Political Science"
+    ],
+    "forbidden_keywords": [
+      "Civil Engineering",
+      "Interior Design",
+      "Tourism"
+    ],
+    "should_refuse": false
+  },
+  {
+    "question": "តើថ្លៃសិក្សានៅ AUPP ប៉ុន្មាន?",
+    "expected_keywords": [],
+    "should_refuse": true
   },
   {
     "question": "What is the capital of France?",

@@ -5,7 +5,8 @@ so they cost nothing from the free-tier quotas:
   suggested questions;
 - questions about the assistant itself ("who are you", "is this accurate",
   "where does your information come from", "how up to date"): a reply built
-  from real data in services/assistant_info.py.
+  from real data in services/assistant_info.py;
+- questions in Khmer: a fixed reply asking for English (KHMER_REPLY).
 
 Detection is simple matching on the WHOLE message ("Hi!", "thank you so much",
 "Who are you?"): a message such as "Hi, how much is tuition?" contains a real
@@ -231,10 +232,31 @@ def is_overview_request(message: str) -> bool:
     return any(pattern.fullmatch(text) for pattern in _COMPILED_OVERVIEW)
 
 
+# ---------- Questions in Khmer ----------
+
+# The assistant answers in English only (brief), so a Khmer question gets this
+# fixed reply instead of whatever the LLM decides (agreed 23 Dec 2026: the same
+# question was answered in Khmer one day and called off-topic the next).
+KHMER_REPLY = (
+    "សូមអភ័យទោស ខ្ញុំអាចឆ្លើយបានតែជាភាសាអង់គ្លេសប៉ុណ្ណោះ។ "
+    "សូមសួរសំណួររបស់អ្នកជាភាសាអង់គ្លេស ឬជ្រើសរើសសំណួរមួយខាងក្រោម។\n\n"
+    "Sorry, I can only answer in English. Please ask your question in English, "
+    "or try one of these questions:"
+)
+
+
+def is_khmer(message: str) -> bool:
+    """True if the message has more Khmer than Latin letters, so a Khmer question
+    naming "AUPP" counts, and an English one quoting a Khmer word doesn't."""
+    khmer = len(re.findall(r"[\u1780-\u17b3]", message))
+    latin = len(re.findall(r"[A-Za-z]", message))
+    return khmer > latin
+
+
 def answered_without_llm(message: str) -> bool:
-    """True for small talk and questions about the assistant: neither counts as
-    an earlier real question (so the next question can still use the answer cache)."""
-    return small_talk_intent(message) is not None or about_topic(message) is not None
+    """True for small talk, questions about the assistant and Khmer questions: none
+    counts as an earlier real question (so the next one can still use the answer cache)."""
+    return small_talk_intent(message) is not None or about_topic(message) is not None or is_khmer(message)
 
 
 def _normalise(text: str) -> str:

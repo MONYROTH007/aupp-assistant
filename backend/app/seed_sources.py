@@ -405,16 +405,28 @@ SEED_SOURCES: list[SeedSource] = [
         "Dual Degree Programs",
         "https://www.aupp.edu.kh/dual-degree-programs/",
         DocumentType.webpage,
+        # Names closed dual degrees (Civil Engineering, Interior Design, Tourism);
+        # they aren't in the program pages or the 2026-2027 catalog (agreed 24 Dec 2026).
+        # Current degrees: services/programs.py. Same for the two partner pages below.
+        skip_paragraphs=("The dual degree programs offered at the American University of Phnom Penh are",),
     ),
     SeedSource(
         "The University of Arizona",
         "https://www.aupp.edu.kh/dual-degrees-university-arizona-ua/",
         DocumentType.webpage,
+        skip_paragraphs=("Students enrolling in the AUPP/UA dual degree can earn both",),
     ),
     SeedSource(
         "Dual Degrees with Fort Hays State University (FHSU)",
         "https://www.aupp.edu.kh/dual-degrees-fort-hays-state-university-fhsu/",
         DocumentType.webpage,
+        # The old two-program list, and a link to the closed program.
+        skip_paragraphs=(
+            "AUPP offers the following programs in partnership with FHSU:",
+            "- Bachelor of Science in Tourism and Hospitality Management",
+            "- Bachelor of Science in Information Technology Management",
+            "- Tourism and Hospitality Management",
+        ),
     ),
     SeedSource(
         "General Education",
