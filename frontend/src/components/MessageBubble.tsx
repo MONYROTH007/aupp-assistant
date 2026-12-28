@@ -65,15 +65,18 @@ export default function MessageBubble({ message, onRetry, retryDisabled, canEdit
         {message.status === "done" && (
           <>
             <SourceCards answer={message.content} sources={message.sources} />
-            {/* After small talk or a refusal: questions to try, so it's never a dead end. */}
+            {/* After small talk, a refusal or a general answer: questions to try, so it's never a dead end. */}
             {message.suggestions?.length ? (
               <div className="mt-3">
                 <SuggestedQuestions questions={message.suggestions} onPick={onAsk} disabled={retryDisabled} />
               </div>
             ) : null}
             {/* Fixed replies (small talk, questions about the assistant) have nothing to rate;
-                refusals keep feedback, so staff see what visitors couldn't find. */}
-            {message.messageId && !message.intent && <FeedbackButtons messageId={message.messageId} />}
+                refusals and general answers keep feedback, so staff see what visitors
+                couldn't find or what was wrong. */}
+            {message.messageId && (!message.intent || message.intent === "general") && (
+              <FeedbackButtons messageId={message.messageId} />
+            )}
           </>
         )}
       </div>

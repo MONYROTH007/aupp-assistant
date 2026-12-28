@@ -41,12 +41,15 @@ class MessageRole(str, enum.Enum):
 
 
 class MessageIntent(str, enum.Enum):
-    """Replies made without the LLM (services/intents.py), marked so analytics can count them."""
+    """Replies that don't come from AUPP sources, marked so analytics can count them.
+    All are fixed text without the LLM (services/intents.py), except `general`."""
 
     greeting = "greeting"
     thanks = "thanks"
     goodbye = "goodbye"
     about_assistant = "about_assistant"  # "who are you", "is this accurate", "how up to date"…
+    everyday = "everyday"  # "what day is it", "how are you", "tell me a joke"…
+    general = "general"  # a labelled general answer by the LLM (services/general.py)
 
 
 class FeedbackRating(str, enum.Enum):

@@ -122,6 +122,10 @@ Rules:
 >    "I only answer questions about the American University of Phnom Penh (AUPP)."
 > ```
 >
+> **Updated 28 December 2026 (everyday questions):** simple everyday messages (the date, the time, "How are you?", "Can you help me?", a joke, a compliment) are not refused: the server sends a fixed reply without the LLM. 
+>
+> **Updated 28 December 2026 (general answers):** other simple, harmless questions that are not about AUPP (a well-known fact, a sum, the meaning of a word) get a short answer from a second, separate prompt, labelled "General answer, not from AUPP sources:" and never shown with sources. The prompt above is unchanged. Live information (weather, news), long tasks (essays, code), personal advice and questions about other universities still get the text above. A general or declined question costs one more Gemini call.
+>
 > An answer that starts with this text counts as a refusal (no sources), even if the model adds a citation after it. With the old free wording the model sometimes wrote "I can only answer AUPP questions [4]"; the citation made the app treat it as an answer and show sources under it (found by the evaluation's weather question).
 
 > **Updated 23 December 2026:** the citation rule is repeated after the numbered context, because one-sentence answers often had no citation. Questions in Khmer get a fixed reply, in Khmer and English, asking the visitor to use English (no LLM call).

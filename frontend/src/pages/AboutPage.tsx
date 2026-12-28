@@ -15,8 +15,12 @@ export default function AboutPage() {
         <section className="space-y-2">
           <h2 className="text-lg font-semibold">Where the answers come from</h2>
           <p>
-            Answers are written only from official AUPP web pages and documents, and each answer lists the sources
+            Answers about AUPP are written only from official AUPP web pages and documents, and each answer lists the sources
             it used. If the information isn't there, the assistant says so instead of guessing.
+          </p>
+          <p>
+            Simple questions that aren't about AUPP may get a short answer marked "General answer, not from AUPP
+            sources". These come from the AI's general knowledge, not from the university.
           </p>
         </section>
 

@@ -15,6 +15,8 @@ For each question it measures:
   - answer keyword match: the answer from POST /api/chat contains an expected keyword,
     every required one, and none of the forbidden_keywords.
   - refusal accuracy: the bot refused exactly the questions it should refuse.
+  - general questions ("general": true, not about AUPP): answered with the
+    "General answer" label and an expected keyword. Not counted as a retrieval hit.
   - latency of POST /api/chat.
 
 It prints a table and a summary, and writes every row to eval/results/*.csv.
@@ -36,6 +38,7 @@ import httpx
 
 from app.config import get_settings
 from app.routers.chat import DAILY_LIMIT_MESSAGE
+from app.services.general import is_general
 from app.services.retriever import retrieve
 from app.services.retry import DailyQuotaError
 
@@ -55,6 +58,7 @@ class Result:
     best_distance: float | None
     latency_seconds: float | None
     error: str = ""
+    general: bool = False  # not about AUPP, but should get a labelled general answer
 
 
 def contains_any(text: str, keywords: list[str]) -> bool:
@@ -79,11 +83,12 @@ def answer_is_right(answer: str, item: dict) -> bool:
 
 def evaluate(item: dict, client: httpx.Client) -> Result:
     question, keywords, should_refuse = item["question"], item["expected_keywords"], item["should_refuse"]
+    general = item.get("general", False)
 
     chunks = retrieve(question)
     best_distance = round(chunks[0].distance, 3) if chunks else None
     found_text = "\n".join(chunk.text for chunk in chunks)
-    retrieval_hit = None if should_refuse else (
+    retrieval_hit = None if should_refuse or general else (
         contains_any(found_text, keywords) and contains_all(found_text, item.get("required_keywords", []))
     )
 
@@ -93,7 +98,7 @@ def evaluate(item: dict, client: httpx.Client) -> Result:
         response.raise_for_status()
     except httpx.HTTPError as exc:
         detail = exc.response.json().get("detail", "") if isinstance(exc, httpx.HTTPStatusError) else str(exc)
-        return Result(question, should_refuse, None, None, retrieval_hit, None, best_distance, None, f"API error: {detail}")
+        return Result(question, should_refuse, None, None, retrieval_hit, None, best_distance, None, f"API error: {detail}", general)
     latency = round(time.perf_counter() - started, 2)
 
     body = response.json()
@@ -102,11 +107,13 @@ def evaluate(item: dict, client: httpx.Client) -> Result:
         question=question,
         should_refuse=should_refuse,
         was_refusal=was_refusal,
-        refusal_correct=was_refusal == should_refuse,
+        # An AUPP question must never get a general answer.
+        refusal_correct=was_refusal == should_refuse and is_general(body["answer"]) == general,
         retrieval_hit=retrieval_hit,
         answer_match=None if should_refuse else answer_is_right(body["answer"], item),
         best_distance=best_distance,
         latency_seconds=latency,
+        general=general,
     )
 
 
@@ -145,15 +152,15 @@ def print_threshold_advice(results: list[Result]) -> None:
     """Show how the closest-chunk distances of answerable and off-topic questions
     compare with RETRIEVAL_MAX_DISTANCE, to help choose its value."""
     threshold = get_settings().retrieval_max_distance
-    answerable = sorted(r.best_distance for r in results if not r.should_refuse and r.best_distance is not None)
-    off_topic = sorted(r.best_distance for r in results if r.should_refuse and r.best_distance is not None)
+    answerable = sorted(r.best_distance for r in results if not r.should_refuse and not r.general and r.best_distance is not None)
+    off_topic = sorted(r.best_distance for r in results if (r.should_refuse or r.general) and r.best_distance is not None)
     if not answerable or not off_topic:
         return
     print(f"\nRETRIEVAL_MAX_DISTANCE is {threshold} (embedding model: {get_settings().embedding_model_id})")
     print(f"  Answerable questions, closest chunk: {answerable[0]} to {answerable[-1]}")
-    print(f"  Should-refuse questions, closest chunk: {off_topic[0]} to {off_topic[-1]}")
+    print(f"  Should-refuse and general questions, closest chunk: {off_topic[0]} to {off_topic[-1]}")
     print(f"  Answerable questions refused by the threshold alone: {sum(d > threshold for d in answerable)}")
-    print(f"  Should-refuse questions that pass the threshold (the LLM must refuse them): {sum(d <= threshold for d in off_topic)}")
+    print(f"  Should-refuse and general questions that pass the threshold (the LLM must call them off-topic): {sum(d <= threshold for d in off_topic)}")
     if answerable[-1] < off_topic[0]:
         print(f"  The two groups don't overlap; a threshold between them, e.g. "
               f"{(answerable[-1] + off_topic[0]) / 2:.2f}, separates them.")

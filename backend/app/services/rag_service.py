@@ -1,7 +1,8 @@
 """The chat pipeline for one question.
 
     start_turn:     save the question; give a fixed reply to small talk
-                    (greetings, thanks, goodbyes) and to questions about the
+                    (greetings, thanks, goodbyes), to everyday questions (the
+                    date, "how are you") and to questions about the
                     assistant itself, and ask for English if it is in Khmer
                     (no embedding, no LLM); answer overview
                     questions from fixed topic searches; rewrite a dependent
@@ -9,6 +10,8 @@
                     same first question was answered today; otherwise retrieve
                     chunks, apply the distance threshold, and build the prompt.
     (the caller asks the LLM with get_llm().generate or stream_answer)
+                    If it is not about AUPP, a labelled general answer is
+                    tried before refusing (services/general.py).
     answer_sources: the sources to show under the answer (none for a refusal).
     suggestions_for: questions to offer under the reply (after small talk or
                     a refusal).
@@ -35,11 +38,14 @@ from app.services import answer_cache
 from app.services.dates import today_in_cambodia
 from app.services.assistant_info import about_reply
 from app.services.followup import looks_dependent, rewrite_question
+from app.services.general import general_answer, is_general
 from app.services.intents import (
     KHMER_REPLY,
     about_topic,
     answered_without_llm,
     detect_small_talk,
+    everyday_reply,
+    everyday_topic,
     is_khmer,
     is_overview_request,
     pick_suggestions,
@@ -162,8 +168,8 @@ class PreparedTurn:
     # The question, if this turn's answer may be cached (first question of a
     # conversation, answered by the LLM). None otherwise.
     question_to_cache: str | None = None
-    # A reply made without the embedding API or the LLM (small talk, or a
-    # question about the assistant itself), and its mark for analytics.
+    # A reply made without the embedding API or the LLM (small talk, an
+    # everyday question, or a question about the assistant itself), and its mark for analytics.
     fixed_reply: str | None = None
     intent: MessageIntent | None = None
     # Questions to offer under the reply (after small talk or an overview).
@@ -172,6 +178,8 @@ class PreparedTurn:
     closing: str | None = None
     # The reply when prompt is None and nothing is cached: a refusal.
     refusal_text: str = HELPFUL_REFUSAL_TEXT
+    # The question to try a general answer for before refusing it (None: just refuse).
+    general_question: str | None = None
 
 
 def answer_question(db: Session, question: str, session_id: uuid.UUID | None) -> ChatResponse:
@@ -182,9 +190,11 @@ def answer_question(db: Session, question: str, session_id: uuid.UUID | None) ->
     elif turn.cached_answer is not None:
         answer = turn.cached_answer
     elif turn.prompt is None:
-        answer = turn.refusal_text
+        answer = _general_answer(turn) or turn.refusal_text
     else:
         answer = get_llm().generate(turn.prompt)
+        if is_fixed_refusal(answer):
+            answer = _general_answer(turn) or answer
         if turn.closing:
             answer = f"{answer.rstrip()}\n\n{turn.closing}"
     message = finish_turn(db, turn, answer)
@@ -205,6 +215,13 @@ def start_turn(db: Session, question: str, session_id: uuid.UUID | None) -> Prep
     db.add(ChatMessage(session_id=session.id, role=MessageRole.user, content=question))
     db.commit()
 
+    # A follow-up depends on the earlier messages, so only a first question
+    # can reuse (or be stored as) a cached answer. Small talk before it
+    # ("Hi!" or "Who are you?", then a question) doesn't count as an earlier question.
+    is_first_question = all(
+        message.role != MessageRole.user or answered_without_llm(message.content) for message in history
+    )
+
     # Checked before anything else, so these never use the quotas.
     if small_talk := detect_small_talk(question):
         return PreparedTurn(
@@ -223,18 +240,24 @@ def start_turn(db: Session, question: str, session_id: uuid.UUID | None) -> Prep
             fixed_reply=about_reply(db, topic),
             intent=MessageIntent.about_assistant,
         )
+    if everyday := everyday_topic(question, after_question=not is_first_question):
+        return PreparedTurn(
+            session=session,
+            prompt=None,
+            sources=[],
+            fixed_reply=everyday_reply(everyday),
+            intent=MessageIntent.everyday,
+            suggestions=pick_suggestions(),
+        )
     if is_khmer(question):
         # Counted as a refusal, so analytics show how often visitors ask in Khmer.
         return PreparedTurn(session=session, prompt=None, sources=[], refusal_text=KHMER_REPLY)
 
-    # A follow-up depends on the earlier messages, so only a first question
-    # can reuse (or be stored as) a cached answer. Small talk before it
-    # ("Hi!" or "Who are you?", then a question) doesn't count as an earlier question.
-    is_first_question = all(
-        message.role != MessageRole.user or answered_without_llm(message.content) for message in history
-    )
+    # General answers are only used to understand a follow-up. In the AUPP prompt,
+    # the LLM could copy them and answer without sources or label.
+    aupp_history = without_general_answers(history)
     if is_overview_request(question):
-        return _overview_turn(session, history, question, is_first_question)
+        return _overview_turn(session, aupp_history, question, is_first_question)
 
     if is_first_question and (cached := answer_cache.get(question)):
         return PreparedTurn(session=session, prompt=None, sources=cached.sources, cached_answer=cached.answer)
@@ -250,14 +273,21 @@ def start_turn(db: Session, question: str, session_id: uuid.UUID | None) -> Prep
     chunks = retrieve(search_text)
     if not chunks or chunks[0].distance > get_settings().retrieval_max_distance:
         # Refused without the LLM: turn.refusal_text (see stream_answer).
-        return PreparedTurn(session=session, prompt=None, sources=[])
+        return PreparedTurn(
+            session=session,
+            prompt=None,
+            sources=[],
+            general_question=search_text,
+            question_to_cache=question if is_first_question else None,
+        )
     # Not if the program pages weren't indexed and it searched as usual (distance > 0).
     if chunks[0].distance == 0 and (programs := program_request(search_text)):
         return _program_turn(session, chunks, programs, question if is_first_question else None)
     return PreparedTurn(
         session=session,
-        prompt=build_prompt(chunks, history, search_text),
+        prompt=build_prompt(chunks, aupp_history, search_text),
         sources=[chunk.source for chunk in chunks],
+        general_question=search_text,
         question_to_cache=question if is_first_question else None,
     )
 
@@ -271,15 +301,34 @@ def stream_answer(turn: PreparedTurn) -> Iterator[str]:
     elif turn.cached_answer is not None:
         yield from re.findall(r"\S+\s*", turn.cached_answer)
     elif turn.prompt is None:
-        yield from re.findall(r"\S+\s*", turn.refusal_text)
+        yield from re.findall(r"\S+\s*", _general_answer(turn) or turn.refusal_text)
     else:
-        yield from get_llm().stream(turn.prompt)
+        # The start is held back until it can't be a fixed refusal any more,
+        # so a refusal is never on screen before a general answer.
+        held = ""
+        pieces = iter(get_llm().stream(turn.prompt))
+        for piece in pieces:
+            held += piece
+            if not _may_be_fixed_refusal(held):
+                break
+        if is_fixed_refusal(held):
+            refusal = held + "".join(pieces)
+            yield from re.findall(r"\S+\s*", _general_answer(turn) or refusal)
+            return
+        if held:
+            yield held
+        yield from pieces
         if turn.closing:
             yield f"\n\n{turn.closing}"
 
 
+def _general_answer(turn: PreparedTurn) -> str | None:
+    """A labelled general answer instead of a refusal, or None to refuse."""
+    return general_answer(get_llm(), turn.general_question) if turn.general_question else None
+
+
 def was_refused(turn: PreparedTurn, answer: str) -> bool:
-    if turn.fixed_reply is not None:
+    if turn.fixed_reply is not None or is_general(answer):
         return False  # a reply, not a refusal: it doesn't count towards the refusal rate
     refused_without_llm = turn.prompt is None and turn.cached_answer is None
     return refused_without_llm or is_refusal(answer)
@@ -288,15 +337,15 @@ def was_refused(turn: PreparedTurn, answer: str) -> bool:
 def suggestions_for(turn: PreparedTurn, answer: str) -> list[str]:
     """Questions to offer under the reply: after small talk, and after any
     refusal (the fixed one, or the LLM's refusal or off-topic reply), so a
-    refusal is never a dead end. No LLM call: picked from SUGGESTED_QUESTIONS."""
+    refusal is never a dead end, and after a general answer, to lead back to AUPP. No LLM call: picked from SUGGESTED_QUESTIONS."""
     if turn.suggestions:
         return turn.suggestions
-    return pick_suggestions() if was_refused(turn, answer) else []
+    return pick_suggestions() if was_refused(turn, answer) or is_general(answer) else []
 
 
 def answer_sources(turn: PreparedTurn, answer: str) -> list[Source]:
-    """The sources to show under the answer. A refusal has none."""
-    return [] if was_refused(turn, answer) else turn.sources
+    """The sources to show under the answer. A refusal or a general answer has none."""
+    return [] if was_refused(turn, answer) or is_general(answer) else turn.sources
 
 
 def finish_turn(db: Session, turn: PreparedTurn, answer: str) -> ChatMessage:
@@ -306,13 +355,13 @@ def finish_turn(db: Session, turn: PreparedTurn, answer: str) -> ChatMessage:
         content=answer,
         sources=[source.model_dump() for source in answer_sources(turn, answer)],
         was_refusal=was_refused(turn, answer),
-        intent=turn.intent,
+        intent=MessageIntent.general if is_general(answer) else turn.intent,
     )
     db.add(message)
     turn.session.updated_at = func.now()
     db.commit()
     if turn.question_to_cache and not message.was_refusal:
-        answer_cache.put(turn.question_to_cache, answer, turn.sources)
+        answer_cache.put(turn.question_to_cache, answer, [] if is_general(answer) else turn.sources)
     return message
 
 
@@ -432,6 +481,18 @@ def closed_scholarship_line(chunks: list[RetrievedChunk], today: date | None = N
     return ""
 
 
+def without_general_answers(history: list[ChatMessage]) -> list[ChatMessage]:
+    """The history without general answers and the questions that got them."""
+    kept: list[ChatMessage] = []
+    for message in history:
+        if message.role == MessageRole.assistant and message.intent == MessageIntent.general:
+            if kept and kept[-1].role == MessageRole.user:
+                kept.pop()
+        else:
+            kept.append(message)
+    return kept
+
+
 def without_citations(answer: str) -> str:
     """An earlier answer without its [n] marks. They pointed at that turn's
     context, not this one's, so the model must not copy them: "[2]" would then
@@ -465,11 +526,27 @@ def is_refusal(answer: str) -> bool:
     A partial answer (cited facts, then the refusal text for the part the
     context doesn't cover) is not a refusal: it keeps its sources.
     """
-    start = answer.lstrip(' "\n').lower()
-    starts_with_refusal = start.startswith(REFUSAL_TEXT[:60].lower()) or start.startswith(
-        OFF_TOPIC_TEXT[:40].lower()
-    )
-    return starts_with_refusal or not CITATION.search(answer)
+    return is_fixed_refusal(answer) or not CITATION.search(answer)
+
+
+def _start_of(answer: str) -> str:
+    return answer.lstrip(' "\n').lower()
+
+
+# How the two fixed refusals (rules 2 and 4) start.
+REFUSAL_STARTS = (REFUSAL_TEXT[:60].lower(), OFF_TOPIC_TEXT[:40].lower())
+
+
+def is_fixed_refusal(answer: str) -> bool:
+    """True if the LLM gave one of its two fixed refusals. For a general question it
+    uses either one: "What does curriculum mean?" got rule 2's (28 Dec 2026)."""
+    return _start_of(answer).startswith(REFUSAL_STARTS)
+
+
+def _may_be_fixed_refusal(start: str) -> bool:
+    """While an answer streams in: could it still turn out to be a fixed refusal?"""
+    start = _start_of(start)
+    return any(len(start) < len(fixed) and fixed.startswith(start) for fixed in REFUSAL_STARTS)
 
 
 def _describe_source(source: Source) -> str:
@@ -508,8 +585,8 @@ def _recent_messages(db: Session, session_id: uuid.UUID) -> list[ChatMessage]:
     Fixed replies (small talk, questions about the assistant: they have an
     intent) are left out too, with the message that got them. They hold no AUPP
     facts, and would take the places of real questions in the history and add
-    tokens to every later prompt. Refusals and overview answers stay: a
-    follow-up may refer to them.
+    tokens to every later prompt. Refusals, overview answers and general
+    answers stay: a follow-up may refer to them.
     """
     limit = get_settings().chat_history_messages
     # Twice as many as needed, so that after leaving messages out there are
@@ -523,7 +600,10 @@ def _recent_messages(db: Session, session_id: uuid.UUID) -> list[ChatMessage]:
     messages = list(reversed(newest_first))
 
     def is_llm_answer(message: ChatMessage | None) -> bool:
-        return message is not None and message.role == MessageRole.assistant and message.intent is None
+        return message is not None and message.role == MessageRole.assistant and message.intent in (
+            None,
+            MessageIntent.general,
+        )
 
     kept = []
     for index, message in enumerate(messages):

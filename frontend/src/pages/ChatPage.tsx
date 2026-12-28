@@ -166,7 +166,7 @@ export default function ChatPage() {
               <div>
                 <h1 className="text-2xl font-semibold">Ask about AUPP</h1>
                 <p className="mt-2 text-slate-600 dark:text-slate-400">
-                  Answers come only from official American University of Phnom Penh web pages and documents, with their
+                  Answers about AUPP come only from official American University of Phnom Penh web pages and documents, with their
                   sources. Admissions, programs, tuition, scholarships, the academic calendar and student policies.
                 </p>
               </div>

@@ -17,8 +17,12 @@ SUMMER_STARTS = (5, 16)  # 16 May
 FALL_STARTS = (8, 1)  # 1 August
 
 
+def now_in_cambodia() -> datetime:
+    return datetime.now(CAMBODIA_TIME)
+
+
 def today_in_cambodia() -> date:
-    return datetime.now(CAMBODIA_TIME).date()
+    return now_in_cambodia().date()
 
 
 def current_and_next_semester(today: date) -> tuple[str, str]:

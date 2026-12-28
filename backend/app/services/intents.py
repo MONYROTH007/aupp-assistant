@@ -6,6 +6,8 @@ so they cost nothing from the free-tier quotas:
 - questions about the assistant itself ("who are you", "is this accurate",
   "where does your information come from", "how up to date"): a reply built
   from real data in services/assistant_info.py;
+- everyday questions ("what day is it", "how are you", "tell me a joke"): a
+  short fixed reply and three suggested questions;
 - questions in Khmer: a fixed reply asking for English (KHMER_REPLY).
 
 Detection is simple matching on the WHOLE message ("Hi!", "thank you so much",
@@ -17,7 +19,10 @@ import random
 import re
 import unicodedata
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Literal
+
+from app.services.dates import now_in_cambodia
 
 Intent = Literal["greeting", "thanks", "goodbye"]
 
@@ -128,6 +133,7 @@ ABOUT_PATTERNS: dict[AboutTopic, list[str]] = {
         r"who (?:made|built|created|developed) (?:you|this(?: bot| chatbot| assistant)?)",
         r"what is (?:this(?: bot| chatbot| assistant)?|aupp assistant)",
         r"are you (?:a |an )?(?:bot|chatbot|robot|ai|human|real person|person|chatgpt|gemini)",
+        r"what is your name",
         r"introduce yourself",
         r"tell me about (?:yourself|you)",
         r"what can you (?:do|help(?: me)? with|answer)",
@@ -195,6 +201,134 @@ def about_topic(message: str) -> AboutTopic | None:
     return None
 
 
+# ---------- Everyday questions ----------
+
+# Agreed 28 Dec 2026: "What day is it today?" was answered one day and called
+# off-topic another, because the LLM decided. Simple everyday messages now get a
+# fixed reply. Weather, sums and general knowledge are still declined.
+EverydayTopic = Literal[
+    "today", "tomorrow", "yesterday", "time", "how_are_you", "meeting", "help", "joke", "compliment"
+]
+
+_TODAY = r"(?:today|now|right now|currently)"
+_PRAISE = r"(?:good|great|nice|cool|smart|clever|awesome|amazing|helpful|useful|the best|wonderful|excellent|kind)"
+
+# Each pattern must match the whole message (see everyday_topic()).
+EVERYDAY_PATTERNS: dict[EverydayTopic, list[str]] = {
+    "today": [
+        rf"(?:what|which) (?:day|date|month|year)(?: of the week)? (?:is it|it is|is today|today is|is this)(?: {_TODAY})?",
+        rf"(?:what|which) (?:day|date) {_TODAY}",
+        rf"what is the (?:day|date|day and date|date and day) {_TODAY}",
+        r"what is (?:today|the current date)",
+        r"(?:what is )?(?:today's|todays) (?:day|date)",
+    ],
+    "tomorrow": [
+        r"(?:what|which) (?:day|date) (?:is|will)(?: it)?(?: be)? tomorrow(?: be)?",
+        r"what is (?:tomorrow|tomorrow's (?:day|date))",
+    ],
+    "yesterday": [
+        r"(?:what|which) (?:day|date) (?:was|is)(?: it)? yesterday",
+        r"what (?:was|is) (?:yesterday|yesterday's (?:day|date))",
+    ],
+    "time": [
+        rf"what time (?:is it|it is)(?: {_TODAY})?(?: in (?:cambodia|phnom penh))?",
+        rf"what is the time {_TODAY}",
+        r"(?:what is the )?current time",
+    ],
+    "how_are_you": [
+        r"how are you(?: doing| feeling)?(?: today| now)?",
+        r"how (?:is it going|is your day|do you do)",
+        r"are you (?:ok|okay|fine|well|good)",
+    ],
+    "meeting": [r"(?:it is )?(?:nice|good|great|pleased) to meet you"],
+    "help": [
+        r"(?:can|could|will|would) you (?:please )?(?:help|assist)(?: me)?",
+        r"(?:i need|i want) (?:some |your )?help",
+        r"(?:please )?help me",
+        r"(?:can|may|could) i ask (?:you )?(?:a question|something|some questions)",
+    ],
+    "joke": [
+        r"(?:(?:can|could) you )?(?:please )?tell (?:me )?(?:a|another) (?:funny )?joke",
+        r"(?:do you know|say) (?:a|any) (?:funny )?jokes?",
+        r"make me laugh",
+    ],
+    "compliment": [
+        rf"(?:you are|you're|this is) (?:so |very |really )?(?:a )?{_PRAISE}(?: (?:bot|chatbot|assistant))?",
+        r"(?:good|great|nice|excellent) (?:job|work|bot)",
+        r"well done",
+        r"i (?:like|love) (?:you|this|this (?:bot|chatbot|assistant))",
+    ],
+}
+# These may also ask for the date or time of something mentioned earlier
+# ("When is orientation?", "What is the date?"), so they only count as
+# everyday questions before the first real question.
+EVERYDAY_FIRST_PATTERNS: dict[EverydayTopic, list[str]] = {
+    "today": [r"what is the (?:day|date)"],
+    "time": [r"what is the time"],
+}
+
+# What may come before or after: "Hi, can you tell me what day it is please?"
+_EVERYDAY_BEFORE = (
+    r"(?:(?:hi|hello|hey|ok|okay|so|and|but|well|please|good (?:morning|afternoon|evening)) )*"
+    r"(?:(?:(?:can|could|would) you (?:please )?)?tell me |do you know )?"
+)
+_EVERYDAY_AFTER = r"(?: (?:please|there|assistant|then))*"
+
+
+def _compile_everyday(patterns: dict[EverydayTopic, list[str]]) -> dict[EverydayTopic, re.Pattern[str]]:
+    return {
+        topic: re.compile(f"{_EVERYDAY_BEFORE}(?:{'|'.join(options)}){_EVERYDAY_AFTER}")
+        for topic, options in patterns.items()
+    }
+
+
+_COMPILED_EVERYDAY = _compile_everyday(EVERYDAY_PATTERNS)
+_COMPILED_EVERYDAY_FIRST = _compile_everyday(EVERYDAY_FIRST_PATTERNS)
+
+# The date and time replies are written in everyday_reply().
+EVERYDAY_REPLIES: dict[EverydayTopic, str] = {
+    "how_are_you": "I'm doing well, thank you for asking! What would you like to know about AUPP?",
+    "meeting": "Nice to meet you too! What would you like to know about AUPP?",
+    "help": "Of course! Ask me anything about AUPP, such as admissions, programs, tuition or scholarships.",
+    "joke": (
+        "Why did the student eat their homework? Because the teacher said it was a piece of cake!\n\n"
+        "Is there anything you'd like to know about AUPP?"
+    ),
+    "compliment": "Thank you, that's kind of you! Is there anything else you'd like to know about AUPP?",
+}
+
+
+def everyday_topic(message: str, after_question: bool = False) -> EverydayTopic | None:
+    """The topic, if the whole message is an everyday question, else None.
+    after_question: the conversation already has a real question (see EVERYDAY_FIRST_PATTERNS)."""
+    text = " ".join(CONTRACTIONS.get(word, word) for word in _normalise(message).split())
+    for compiled in [_COMPILED_EVERYDAY] if after_question else [_COMPILED_EVERYDAY, _COMPILED_EVERYDAY_FIRST]:
+        for topic, pattern in compiled.items():
+            if pattern.fullmatch(text):
+                return topic
+    return None
+
+
+def everyday_reply(topic: EverydayTopic, now: datetime | None = None) -> str:
+    """The fixed reply. Dates and the time come from the server's clock, in Cambodian time."""
+    now = now or now_in_cambodia()
+
+    def day(moment: datetime) -> str:
+        return f"{moment:%A}, {moment.day} {moment:%B %Y}"
+
+    more = "Is there anything you'd like to know about AUPP?"
+    if topic == "today":
+        return f"Today is {day(now)} (Cambodia time). {more}"
+    if topic == "tomorrow":
+        return f"Tomorrow is {day(now + timedelta(days=1))} (Cambodia time). {more}"
+    if topic == "yesterday":
+        return f"Yesterday was {day(now - timedelta(days=1))} (Cambodia time). {more}"
+    if topic == "time":
+        clock = f"{now:%I:%M %p}".lstrip("0")
+        return f"It's {clock} in Cambodia, on {day(now)}. {more}"
+    return EVERYDAY_REPLIES[topic]
+
+
 # ---------- Broad overview questions ----------
 
 _AUPP = r"(?:aupp|the university|this university|(?:the )?american university of phnom penh)"
@@ -254,9 +388,14 @@ def is_khmer(message: str) -> bool:
 
 
 def answered_without_llm(message: str) -> bool:
-    """True for small talk, questions about the assistant and Khmer questions: none
-    counts as an earlier real question (so the next one can still use the answer cache)."""
-    return small_talk_intent(message) is not None or about_topic(message) is not None or is_khmer(message)
+    """True for small talk, everyday questions, questions about the assistant and Khmer questions:
+    none counts as an earlier real question (so the next one can still use the answer cache)."""
+    return (
+        small_talk_intent(message) is not None
+        or about_topic(message) is not None
+        or everyday_topic(message) is not None
+        or is_khmer(message)
+    )
 
 
 def _normalise(text: str) -> str:

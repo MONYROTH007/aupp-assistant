@@ -70,6 +70,21 @@ latest Gemini evaluation (constant `EVAL`, with its date), and the limitations
 (English only, may be wrong, check important details with AUPP). No sources, no
 suggestions, never a refusal.
 
+Everyday questions (the whole message: today's, tomorrow's or yesterday's date,
+the time, "How are you?", "Can you help me?", a joke, a compliment) get a fixed
+reply and three `suggestions`, no embedding and no LLM, never a refusal
+(`intents.everyday_topic()`). Dates and the time come from the server's clock in
+Cambodian time. Weather, sums and general knowledge are still declined.
+
+General questions (not about AUPP, e.g. "What is the capital of France?"): when
+nothing retrieved is close enough, or the LLM gives one of its two fixed refusals, one more
+LLM call with a separate prompt (`services/general.py`) answers simple, harmless
+questions in 1 to 3 sentences. The server adds the label "General answer, not from
+AUPP sources:"; no sources, three `suggestions`, `intent` = `general`, not a
+refusal. Questions naming AUPP, about universities, needing live information,
+long tasks and personal advice are declined as before, and so is everything if
+the extra call fails.
+
 Questions in Khmer (more Khmer than Latin letters) get a fixed reply in Khmer and
 English asking for English (`intents.KHMER_REPLY`), with three `suggestions`, no
 embedding and no LLM. Counted as a refusal, so analytics show the demand.
@@ -96,8 +111,8 @@ left out). One section per topic with citations, then the fixed line "Ask me
 more about any of these." and `suggestions`. All overview wordings share one
 answer-cache entry.
 
-Both kinds of fixed reply (small talk, about the assistant) are saved with `chat_messages.intent` set (`greeting`,
-`thanks`, `goodbye` or `about_assistant`; NULL for ordinary answers and for
+These fixed replies (small talk, about the assistant, everyday questions) are saved with `chat_messages.intent` set (`greeting`,
+`thanks`, `goodbye`, `about_assistant` or `everyday`; general answers are `general`; NULL for ordinary answers and for
 questions), so analytics can count them, e.g.
 `SELECT intent, count(*) FROM chat_messages WHERE intent IS NOT NULL GROUP BY intent`.
 
@@ -106,7 +121,7 @@ questions), so analytics can count them, e.g.
 Same body; returns the whole answer at once (used by the evaluation script):
 `{"session_id", "message_id", "answer", "sources", "was_refusal", "suggestions", "intent"}`
 (`suggestions` is empty except after small talk or a refusal; `intent` is set only
-for replies made without the LLM). Errors:
+for replies that don't come from AUPP sources). Errors:
 404 unknown session, 503 busy, daily limit or starting up (see Health), 500 other.
 `POST /api/chat/stream` also answers 503 "starting up" (a plain JSON error,
 before any event) while the index is being restored.
