@@ -68,7 +68,8 @@ from app.services.programs import (
     program_request,
 )
 from app.seed_sources import SEED_SOURCES
-from app.services.retriever import SCHOLARSHIP_PAGES, RetrievedChunk, retrieve
+from app.services.retriever import SCHOLARSHIP_LIST, RetrievedChunk, retrieve
+from app.services.scholarships import CLOSING_DATE, SCHOLARSHIP_PAGES, is_open_question, open_answer, status_lines
 
 REFUSAL_TEXT = (
     "I could not find a reliable answer in the available AUPP information. "
@@ -142,9 +143,6 @@ COMPLETENESS_REMINDER = (
     "- something to do or a problem to solve: every step, fee, office and contact, from every chunk that has one.\n"
     "Leave out facts about other topics."
 )
-
-# "Close: September 18, 2026 (5PM)" or "Application Deadline: Dec 18, 2024".
-CLOSING_DATE = re.compile(r"(?:Close|Application Deadline):\s*([A-Z][a-z]{2})[a-z]*\.? (\d{1,2}), (\d{4})")
 
 SESSION_TITLE_LENGTH = 80
 
@@ -283,6 +281,12 @@ def start_turn(db: Session, question: str, session_id: uuid.UUID | None) -> Prep
     # Not if the program pages weren't indexed and it searched as usual (distance > 0).
     if chunks[0].distance == 0 and (programs := program_request(search_text)):
         return _program_turn(session, chunks, programs, question if is_first_question else None)
+    if chunks[0].distance == 0 and is_open_question(search_text):
+        # Written by the server, so it is sent like a cached answer: no LLM call.
+        answer = open_answer([(chunk.source, chunk.text) for chunk in chunks], today_in_cambodia())
+        return PreparedTurn(
+            session=session, prompt=None, sources=[chunk.source for chunk in chunks], cached_answer=answer
+        )
     return PreparedTurn(
         session=session,
         prompt=build_prompt(chunks, aupp_history, search_text),
@@ -449,8 +453,9 @@ def build_prompt(
     rules = f"{SYSTEM_PROMPT}\n\n{instruction}" if instruction else SYSTEM_PROMPT
     # An extra instruction says itself how much to write.
     reminder = CITATION_REMINDER if instruction else f"{COMPLETENESS_REMINDER}\n\n{CITATION_REMINDER}"
+    dates = scholarship_list_line(chunks) if SCHOLARSHIP_LIST.search(question) else closed_scholarship_line(chunks)
     messages: list[BaseMessage] = [
-        SystemMessage(f"{rules}\n\n{date_line()}\n\nAUPP context:\n\n{context}\n\n{closed_scholarship_line(chunks)}{reminder}")
+        SystemMessage(f"{rules}\n\n{date_line()}\n\nAUPP context:\n\n{context}\n\n{dates}{reminder}")
     ]
     for message in history:
         if message.role == MessageRole.user:
@@ -459,6 +464,19 @@ def build_prompt(
             messages.append(AIMessage(without_citations(message.content)))
     messages.append(HumanMessage(question))
     return messages
+
+
+def scholarship_list_line(chunks: list[RetrievedChunk], today: date | None = None) -> str:
+    """For questions about several scholarships: which are open, worked out by the server."""
+    numbered = [(number, chunk.source, chunk.text) for number, chunk in enumerate(chunks, start=1)]
+    lines = status_lines(numbered, today or today_in_cambodia())
+    if not lines:
+        return ""
+    return (
+        "Application status of each scholarship today, already worked out from the dates. Use it as it is, "
+        "say it once for each scholarship you name, and never say that none is open if one has no closing date:\n\n"
+        f"{lines}\n\n"
+    )
 
 
 def closed_scholarship_line(chunks: list[RetrievedChunk], today: date | None = None) -> str:

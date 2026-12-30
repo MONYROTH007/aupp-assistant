@@ -38,6 +38,20 @@
     "should_refuse": false
   },
   {
+    "question": "Which scholarships are open now?",
+    "expected_keywords": [
+      "Academic Excellence"
+    ],
+    "should_refuse": false,
+    "required_keywords": [
+      "Academic Excellence",
+      "No closing date"
+    ],
+    "forbidden_keywords": [
+      "No scholarships are currently open"
+    ]
+  },
+  {
     "question": "What scholarships does AUPP offer?",
     "expected_keywords": [
       "Academic Excellence",

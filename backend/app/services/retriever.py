@@ -10,6 +10,7 @@ from app.seed_sources import SEED_SOURCES
 from app.services.dates import current_and_next_semester, today_in_cambodia
 from app.services.embedder import embed_question
 from app.services.programs import program_chunks, program_request
+from app.services.scholarships import SCHOLARSHIP_PAGES, has_status, is_open_question
 from app.services.vector_store import get_collection
 
 # "next semester", "this term", "the upcoming semester", ...
@@ -21,13 +22,6 @@ RELATIVE_SEMESTER = re.compile(
 # "Which scholarships are open?", "List all scholarships". The plural matters:
 # "What is the Techo scholarship?" is about one scholarship.
 SCHOLARSHIP_LIST = re.compile(r"\b(what|which|list|all|any|other)\b.*\bscholarships\b", re.IGNORECASE)
-# One page per scholarship. The landing page is left out: its "available now!"
-# notes stay up after a scholarship has closed (UYFC, seen 22 Dec 2026).
-SCHOLARSHIP_PAGES = [
-    source.url
-    for source in SEED_SOURCES
-    if "/aupp-scholarships/" in source.url and not source.url.endswith("/aupp-scholarships/")
-]
 # The section with a scholarship's opening and closing dates.
 APPLICATION_PERIOD = "> Application Period"
 
@@ -106,7 +100,8 @@ def retrieve(question: str) -> list[RetrievedChunk]:
     For other questions, the text around the top-k is added after them (see _surrounding_chunks).
 
     General questions about faculties and majors aren't searched: they get fixed
-    chunks of the current program pages (see services/programs.py).
+    chunks of the current program pages (see services/programs.py). Nor are questions about
+    which scholarships are open: they get each scholarship's dates (see services/scholarships.py).
     """
     settings = get_settings()
     collection = get_collection()
@@ -117,6 +112,10 @@ def retrieve(question: str) -> list[RetrievedChunk]:
         if chosen := program_chunks(collection, request):
             # Chosen, not searched for, so there is no distance: 0 passes the threshold.
             return [RetrievedChunk(text, 0.0, _to_source(metadata)) for text, metadata in chosen]
+
+    if is_open_question(question):
+        if chosen := _scholarship_status_chunks(collection):
+            return chosen
 
     query = {
         "query_embeddings": [list(embed_question(with_full_names(question)))],
@@ -188,12 +187,26 @@ def _scholarship_chunks(collection, query: dict) -> list[RetrievedChunk]:
     best: dict[str, RetrievedChunk] = {}
     periods: dict[str, RetrievedChunk] = {}
     for chunk in _to_chunks(collection.query(**{**query, "n_results": in_pages}, where=where)):
-        if (chunk.source.section_title or "").endswith(APPLICATION_PERIOD):
-            periods[chunk.source.url] = chunk
+        if (chunk.source.section_title or "").endswith(APPLICATION_PERIOD) or has_status(chunk.text):
+            periods.setdefault(chunk.source.url, chunk)
         else:
             best.setdefault(chunk.source.url, chunk)  # closest first, so the first one is the best
     # Each scholarship's dates right after its description.
     return [group[url] for url in SCHOLARSHIP_PAGES for group in (best, periods) if url in group]
+
+
+def _scholarship_status_chunks(collection) -> list[RetrievedChunk]:
+    """For each scholarship, the chunk with its application dates (or its first chunk).
+    Chosen, not searched for: no embedding, and distance 0 passes the threshold."""
+    found = collection.get(where={"source_url": {"$in": SCHOLARSHIP_PAGES}}, include=["documents", "metadatas"])
+    rows = sorted(zip(found["documents"], found["metadatas"]), key=lambda row: row[1].get("chunk_index", 0))
+    chosen: dict[str, RetrievedChunk] = {}
+    for text, metadata in rows:
+        chunk = RetrievedChunk(text, 0.0, _to_source(metadata))
+        current = chosen.get(chunk.source.url)
+        if current is None or (has_status(text) and not has_status(current.text)):
+            chosen[chunk.source.url] = chunk
+    return [chosen[url] for url in SCHOLARSHIP_PAGES if url in chosen]
 
 
 def semesters_meant(question: str, today: date | None = None) -> list[str]:
