@@ -1,0 +1,11 @@
+{
+  // Cloudflare Worker that only serves the built React app (no server code).
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "aupp-assistant",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    // Every path (such as /admin or /about) opens the React app, so reloading works.
+    "not_found_handling": "single-page-application"
+  }
+}
