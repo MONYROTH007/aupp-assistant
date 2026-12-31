@@ -31,6 +31,9 @@ Student records, course registration, payments, admission decisions, live web se
 - **Documents:** requests, beautifulsoup4, pdfplumber.
 - **Local dev:** a `docker-compose.yml` that runs PostgreSQL only.
 - **Deploy (all free tiers):** frontend on Vercel Hobby, Postgres on Neon free, backend on Render's free web service.
+
+> **Updated 30 December 2026:** the frontend is hosted on Cloudflare Workers (free, static files only) instead of Vercel.
+
   - Render's free tier has no persistent disk: files are wiped on restart or redeploy, and the server sleeps when idle.
   - So on startup, if the Chroma collection is empty, rebuild it from the `documents` table (the seed sources plus any uploaded PDFs). Run the rebuild in the background so `/api/health` responds immediately and reports "indexing".
   - Uploaded PDFs must therefore be stored somewhere that survives restarts. Store the PDF bytes in Postgres (a `document_files` table, max 20 MB each) rather than on disk.

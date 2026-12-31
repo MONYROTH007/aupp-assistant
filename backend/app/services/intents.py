@@ -7,7 +7,9 @@ so they cost nothing from the free-tier quotas:
   "where does your information come from", "how up to date"): a reply built
   from real data in services/assistant_info.py;
 - everyday questions ("what day is it", "how are you", "tell me a joke"): a
-  short fixed reply and three suggested questions;
+  short fixed reply and three suggested questions; since 31 Dec 2026 also banter
+  ("bruh", "what do you mean", "are you gay", "you are stupid");
+- messages from someone in distress: services/wellbeing.py;
 - questions in Khmer: a fixed reply asking for English (KHMER_REPLY).
 
 Detection is simple matching on the WHOLE message ("Hi!", "thank you so much",
@@ -23,6 +25,7 @@ from datetime import datetime, timedelta
 from typing import Literal
 
 from app.services.dates import now_in_cambodia
+from app.services.wellbeing import is_distress
 
 Intent = Literal["greeting", "thanks", "goodbye"]
 
@@ -207,11 +210,17 @@ def about_topic(message: str) -> AboutTopic | None:
 # off-topic another, because the LLM decided. Simple everyday messages now get a
 # fixed reply. Weather, sums and general knowledge are still declined.
 EverydayTopic = Literal[
-    "today", "tomorrow", "yesterday", "time", "how_are_you", "meeting", "help", "joke", "compliment"
+    "today", "tomorrow", "yesterday", "time", "how_are_you", "meeting", "help", "joke", "compliment",
+    "acknowledge", "reaction", "confused", "nonsense", "personal", "dating", "insult", "bored",
 ]
 
 _TODAY = r"(?:today|now|right now|currently)"
 _PRAISE = r"(?:good|great|nice|cool|smart|clever|awesome|amazing|helpful|useful|the best|wonderful|excellent|kind)"
+
+_I_AM = r"(?:i am|i'm|im)"
+_YOU_ARE = r"(?:you are|you're|ur|u r|you|this(?: bot| chatbot| assistant)?(?: is)?)"
+_INSULT = r"(?:stupid|dumb|useless|bad|terrible|trash|garbage|annoying|an? idiot|idiot|the worst|not (?:helpful|smart|useful))"
+_PARTNER = r"(?:gf|bf|girlfriend|boyfriend|girl friend|boy friend|date|wife|husband|partner)"
 
 # Each pattern must match the whole message (see everyday_topic()).
 EVERYDAY_PATTERNS: dict[EverydayTopic, list[str]] = {
@@ -258,6 +267,28 @@ EVERYDAY_PATTERNS: dict[EverydayTopic, list[str]] = {
         r"well done",
         r"i (?:like|love) (?:you|this|this (?:bot|chatbot|assistant))",
     ],
+    # Agreed 31 Dec 2026: banter got "I could not find a reliable answer", after up to three
+    # LLM calls. Not "yes" or "really?": they may answer or question the last reply.
+    "acknowledge": [r"(?:ok|okay|k|cool|nice|alright|got it|i see|no|nope|nah|(?:a?ha){2,}h?|(?:he){2,}|lo+l|lmao|wow)"],
+    "reaction": [r"(?:bru+h+|bro|omg|oh my god|wtf|smh|come on|seriously|ugh+|not helpful|that (?:is not|didn't|did not) help(?:ful)?)"],
+    "nonsense": [r"(?:test|testing|test test|hello world|(?:asdf|qwer|zxcv)\w*|bla(?: ?bla)+)"],
+    "personal": [
+        r"are you (?:a |an )?(?:gay|straight|lesbian|bi|bisexual|trans|single|married|male|female|boy|girl|man|woman|boy or (?:a )?girl)",
+        r"do you (?:love|like|hate|miss) me",
+        rf"do you have (?:an? |any )?(?:{_PARTNER}|feelings|emotions|family|friends|gender)",
+        rf"will you (?:marry me|be my {_PARTNER}|date me|go out with me)",
+        r"how old are you|what is your (?:age|gender|sexuality)|where do you live",
+    ],
+    "dating": [
+        rf"(?:(?:can|could) you )?(?:please )?(?:get|find|give) me (?:a |an )?{_PARTNER}(?: (?:at|in|from) (?:aupp|school|the school|university|campus|class))?",
+        rf"(?:how (?:can|do) i|can i) (?:get|find) (?:a )?{_PARTNER}(?: (?:at|in|from) (?:aupp|school|the school|university|campus|class))?",
+        rf"i (?:want|need) (?:a )?{_PARTNER}",
+    ],
+    "insult": [
+        rf"{_YOU_ARE} (?:are |is )?(?:so |very |really |such )?{_INSULT}(?: (?:bot|chatbot|assistant))?",
+        r"(?:you|this(?: bot)?) sucks?|shut up|(?:stupid|dumb|useless|bad) (?:bot|chatbot|ai|assistant)|i hate (?:you|this(?: bot)?)",
+    ],
+    "bored": [rf"{_I_AM} (?:so |very |really )?bored", r"(?:i have )?nothing to do", r"entertain me"],
 }
 # These may also ask for the date or time of something mentioned earlier
 # ("When is orientation?", "What is the date?"), so they only count as
@@ -273,6 +304,12 @@ _EVERYDAY_BEFORE = (
     r"(?:(?:(?:can|could|would) you (?:please )?)?tell me |do you know )?"
 )
 _EVERYDAY_AFTER = r"(?: (?:please|there|assistant|then))*"
+
+# After a real answer these ask to explain it, so they go through the normal pipeline.
+CONFUSED = re.compile(
+    r"(?:(?:sorry|but|wait) )?(?:hu+h|what|what do you mean|what does (?:that|this) mean"
+    r"|(?:i )?(?:don't|dont|do not) (?:understand|get it)|i am confused|i'm confused|im confused)"
+)
 
 
 def _compile_everyday(patterns: dict[EverydayTopic, list[str]]) -> dict[EverydayTopic, re.Pattern[str]]:
@@ -295,13 +332,42 @@ EVERYDAY_REPLIES: dict[EverydayTopic, str] = {
         "Is there anything you'd like to know about AUPP?"
     ),
     "compliment": "Thank you, that's kind of you! Is there anything else you'd like to know about AUPP?",
+    "acknowledge": "Alright! I'm here whenever you have a question about AUPP.",
+    "reaction": (
+        "Sorry if that wasn't what you were looking for! Try asking in a different way, "
+        "or pick one of these questions:"
+    ),
+    "confused": (
+        "Sorry, let me be clearer. I look for answers in AUPP's official pages and documents, so I can help with "
+        "things like admissions, programs, tuition, scholarships, student rules and campus life. "
+        "Try asking with a few more details, or pick one of these questions:"
+    ),
+    "nonsense": "I'm here and working! Ask me anything about AUPP, or pick one of these questions:",
+    "personal": (
+        "I'm a chatbot, so I don't have an age, a gender, feelings or a love life. "
+        "But I'm always happy to talk about AUPP! What would you like to know?"
+    ),
+    "dating": (
+        "Finding you a date is beyond my skills! Student clubs and events are a good way to meet people, though: "
+        "ask me \"What clubs can I join?\""
+    ),
+    "insult": "I'm sorry I wasn't more helpful. Tell me what you're looking for at AUPP, and I'll try again.",
+    "bored": (
+        "Then let's explore! Ask me about AUPP's clubs and sports, studying in the U.S. with a dual degree, "
+        "or pick one of these questions:"
+    ),
 }
 
 
-def everyday_topic(message: str, after_question: bool = False) -> EverydayTopic | None:
+def everyday_topic(message: str, after_question: bool = False, after_answer: bool = False) -> EverydayTopic | None:
     """The topic, if the whole message is an everyday question, else None.
-    after_question: the conversation already has a real question (see EVERYDAY_FIRST_PATTERNS)."""
+    after_question: the conversation already has a real question (see EVERYDAY_FIRST_PATTERNS).
+    after_answer: the last reply was a real answer, not a refusal (see CONFUSED)."""
     text = " ".join(CONTRACTIONS.get(word, word) for word in _normalise(message).split())
+    if not text and message.strip():
+        return "nonsense"  # only punctuation or emoji
+    if CONFUSED.fullmatch(text):
+        return None if after_answer else "confused"
     for compiled in [_COMPILED_EVERYDAY] if after_question else [_COMPILED_EVERYDAY, _COMPILED_EVERYDAY_FIRST]:
         for topic, pattern in compiled.items():
             if pattern.fullmatch(text):
@@ -395,6 +461,7 @@ def answered_without_llm(message: str) -> bool:
         or about_topic(message) is not None
         or everyday_topic(message) is not None
         or is_khmer(message)
+        or is_distress(message)
     )
 
 

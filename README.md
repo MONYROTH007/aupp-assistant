@@ -2,7 +2,7 @@
 
 A retrieval-augmented (RAG) chatbot that answers questions about the American University of Phnom Penh using only official AUPP web pages and PDFs, and the AUPP Student Portal FAQ lists (with AUPP's permission), with source citations.
 
-**Status:** all 7 stages complete (15 December 2026). Live (deployed 14 December 2026): chat at https://aupp-assistant.vercel.app, API at https://aupp-assistant-api.onrender.com (staff login at `/admin`). Documentation: [architecture](docs/architecture.md), [API](docs/api.md), [evaluation](docs/evaluation.md), [deployment](docs/deployment.md).
+**Status:** all 7 stages complete (15 December 2026). Live (deployed 14 December 2026; website on Cloudflare since 30 December 2026): chat at https://aupp-assistant.monyrothnguon.workers.dev, API at https://aupp-assistant-api.onrender.com (staff login at `/admin`). Documentation: [architecture](docs/architecture.md), [API](docs/api.md), [evaluation](docs/evaluation.md), [deployment](docs/deployment.md).
 
 ## Prerequisites
 
@@ -208,7 +208,7 @@ aupp-assistant/
 │   │   └── scripts/        create_admin, ingest_seed
 │   ├── tests/              pytest tests
 │   ├── eval/               questions.json, run_eval.py, results/
-│   ├── alembic/            Database migrations (0001–0005)
+│   ├── alembic/            Database migrations (0001–0007)
 │   ├── requirements.txt
 │   ├── requirements-local.txt  Extra packages for local embeddings (dev only)
 │   └── .env.example
@@ -222,7 +222,7 @@ aupp-assistant/
 From `backend/` with the venv active and PostgreSQL running:
 
 ```bash
-pytest                       # 63 tests: cleaner, chunker, threshold refusal, answer cache,
+pytest                       # 551 tests: cleaner, chunker, threshold refusal, answer cache,
                              # retries, admin auth guard (no AI API calls)
 python -m eval.run_eval      # 47 questions against the running API (about 4 minutes)
 ```
@@ -233,7 +233,7 @@ how to tune `RETRIEVAL_MAX_DISTANCE` are in `docs/evaluation.md`.
 
 ## Deployment
 
-Free tiers only: Vercel (frontend), Neon (PostgreSQL), Render (API, from
+Free tiers only: Cloudflare Workers (frontend), Neon (PostgreSQL), Render (API, from
 `render.yaml`). Step-by-step instructions, including how the AUPP web team can
 add the chatbot to the AUPP website, are in `docs/deployment.md`.
 

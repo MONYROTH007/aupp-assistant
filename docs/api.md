@@ -74,7 +74,7 @@ Everyday questions (the whole message: today's, tomorrow's or yesterday's date,
 the time, "How are you?", "Can you help me?", a joke, a compliment) get a fixed
 reply and three `suggestions`, no embedding and no LLM, never a refusal
 (`intents.everyday_topic()`). Dates and the time come from the server's clock in
-Cambodian time. Weather, sums and general knowledge are still declined.
+Cambodian time. Weather is still declined; sums and general knowledge get a general answer (next paragraph).
 
 General questions (not about AUPP, e.g. "What is the capital of France?"): when
 nothing retrieved is close enough, or the LLM gives one of its two fixed refusals, one more
@@ -82,8 +82,23 @@ LLM call with a separate prompt (`services/general.py`) answers simple, harmless
 questions in 1 to 3 sentences. The server adds the label "General answer, not from
 AUPP sources:"; no sources, three `suggestions`, `intent` = `general`, not a
 refusal. Questions naming AUPP, about universities, needing live information,
-long tasks and personal advice are declined as before, and so is everything if
-the extra call fails.
+long tasks and personal advice are declined as before. If the extra call hits the
+provider's limit, the reply is the usual "busy" or "daily limit" error (503, or an
+`error` event), not a refusal; after any other failure, the refusal is sent.
+
+Someone in distress ("I want to give up", "I don't want to live") gets a fixed, caring
+reply with emergency numbers, a helpline page and AUPP's Student Affairs
+(`services/wellbeing.py`), checked before everything else: no LLM, no suggestions,
+`intent` = `everyday`. Banter ("bruh", "are you gay", "you are stupid", only emoji)
+gets a fixed reply like the everyday questions. "What do you mean?" does too, except
+after a real answer, which the LLM then explains.
+
+"Any way to pay less?" is searched and answered as a question about scholarships,
+loans and the sibling discount (`retriever.PAY_LESS_QUESTION`), as a short overview.
+
+Questions about a word's meaning ("What does plagiarism mean?") that AUPP's text uses
+without explaining: one sentence starting "In general," defines it, without a
+citation, then AUPP's rules follow with citations (`rag_service.MEANING_REMINDER`).
 
 Questions in Khmer (more Khmer than Latin letters) get a fixed reply in Khmer and
 English asking for English (`intents.KHMER_REPLY`), with three `suggestions`, no

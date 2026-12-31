@@ -31,15 +31,15 @@ class EvalResults:
 
 
 # The one place for the evaluation results quoted to visitors. From
-# docs/evaluation.md, "Full evaluation with Gemini on Render (15 December 2026)".
+# docs/evaluation.md, "Live run after the scholarship fix (30 December 2026)".
 # Update this (and its date) after a new run of eval/run_gemini_eval.sh.
 EVAL = EvalResults(
-    run_on=date(2026, 12, 15),
-    questions=41,
-    answerable=34,
-    retrieval_hits=33,
-    keyword_matches=33,
-    refusals_correct=41,
+    run_on=date(2026, 12, 30),
+    questions=62,
+    answerable=49,
+    retrieval_hits=48,
+    keyword_matches=49,
+    refusals_correct=62,
 )
 
 LIMITATIONS = (

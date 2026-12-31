@@ -251,6 +251,55 @@ def program_list(request: ProgramRequest, sources: list[Source]) -> str:
     return "\n".join(lines).strip()
 
 
+# "Can I study AI?", "Is there a nursing program?", "Do you offer a PhD?" (30 Dec 2026).
+_SUBJECT_QUESTION = re.compile(
+    r"^(?:(?:can|could) (?:i|we|you) (?:study|learn|major)|(?:do|does) (?:you|aupp|the university) (?:have|offer|teach|provide)"
+    r"|(?:is|are) there|i (?:want|would like) to (?:study|major))\b"
+)
+_DEGREE_WORD = re.compile(
+    r"\b(?:study|learn|major|majors|degrees?|programs?|programmes?|bachelors?|masters?|ph ?d|doctorates?|doctoral)\b"
+)
+_NOT_ABOUT_SUBJECTS = re.compile(
+    r"\b(?:scholarships?|loans?|tuition|fees?|cost|english|preparatory|abroad|exchange|internship|clubs?|online|part time|room|library)\b"
+)
+
+
+def asks_about_subject(question: str) -> bool:
+    """True if the question asks whether AUPP teaches a subject or level."""
+    text = " ".join(CONTRACTIONS.get(word, word) for word in _normalise(question).split())
+    return bool(
+        _SUBJECT_QUESTION.search(text) and _DEGREE_WORD.search(text) and not _NOT_ABOUT_SUBJECTS.search(text)
+    )
+
+
+def degree_lists() -> list[Source]:
+    """Each faculty's page, as the source of its list (see degree_list_text)."""
+    return [
+        Source(title=FACULTY_TITLES[faculty], url=f"{SITE}{faculty}/", document_type="webpage") for faculty in PROGRAMS
+    ]
+
+
+def degree_list_text(source: Source) -> str:
+    """The faculty's degrees from PROGRAMS as context for the LLM. The search finds
+    only some program pages, so it mixed up two master's degrees in AI, and it
+    could not tell that a subject is not taught."""
+    faculty = next(key for key in PROGRAMS if source.url == f"{SITE}{key}/")
+    degrees = "\n".join(
+        f"- {program.name}" + (f" ({' or '.join(program.formats)})" if program.formats else "")
+        for program in PROGRAMS[faculty]
+    )
+    return f"Complete list of current degrees, {FACULTY_TITLES[faculty]}:\n{degrees}"
+
+
+# After the context: with only a rule at the top, the LLM refused "Can I study architecture?".
+DEGREE_LISTS_REMINDER = (
+    "The last chunks are the complete lists of AUPP's current degrees. A degree matches if its name contains the "
+    "subject, also next to other words or in brackets: \"ITM/Computer Science\" matches computer science, \"(Digital "
+    "Marketing)\" matches marketing. If any match, answer yes and name each one. If none match, don't use the fixed "
+    "refusal: say that AUPP's current degree lists don't include it, and cite the lists. Then name other degrees only "
+    "if they are in the same field (none for medicine or architecture, for example). Don't mention single courses."
+)
+
 PROGRAM_OFFER = "Would you like to know about admission requirements, tuition or scholarships for any of these?"
 
 INTRODUCTION_INSTRUCTION = """Answer in one or two sentences, with citations. Do not list or name degrees, and do not say

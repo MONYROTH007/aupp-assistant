@@ -9,7 +9,8 @@ from app.schemas import Source
 from app.seed_sources import SEED_SOURCES
 from app.services.dates import current_and_next_semester, today_in_cambodia
 from app.services.embedder import embed_question
-from app.services.programs import program_chunks, program_request
+from app.services.programs import asks_about_subject, degree_list_text, degree_lists, program_chunks, program_request
+from app.services.holidays import CLOSED, is_holiday_question
 from app.services.scholarships import SCHOLARSHIP_PAGES, has_status, is_open_question
 from app.services.vector_store import get_collection
 
@@ -52,6 +53,13 @@ TOPIC_PAGES = [
         r".*\b(?:documents?|requirements?|criteria)\b",
         _page_url("Admission Criteria"),
     ),
+    # The steps for bachelor's applicants, for "How do I apply to AUPP?".
+    (
+        r"^(?!.*\b(?:master|mba|llm|mls|graduate|postgraduate|scholarship|loan|transfer|internship|parking|permit|club))"
+        r".*(?:\bhow\b.*\b(?:apply|enroll?)\b|\b(?:apply|application|admission)\b.*\b(?:steps?|process|online)\b"
+        r"|\bsteps?\b.*\b(?:apply|admission)\b)",
+        _page_url("Admission Process"),
+    ),
     # Every admission page mentions the test; only this one describes it.
     (r"\bEPT\b|\bplacement test\b", _page_url("AUPP English Placement Test")),
     (r"\bforeign(?:er|ers)?\b|\binternational (?:student|applicant)s?\b|\boverseas\b", _page_url("International Students")),
@@ -63,6 +71,53 @@ OVERRULED = (
     # Catalog 2026-2027, page 10. The FAQs page says 10%: use that for now (24 Dec 2026).
     "the second could get a 10-50% remission",
 )
+
+# Single chunks the search can miss, found by a phrase in them (30 Dec 2026).
+TOPIC_TEXTS = [
+    # Names the clubs and sports; the policy pages only have the rules for clubs.
+    (r"\bclubs?\b|\bsports?\b|\bgym\b|\bfitness\b|\bfootball\b|\bbasketball\b|\bbadminton\b|\btennis\b",
+     "What student clubs do you have at AUPP?"),
+    (r"^(?!.*\blibrary\b).*\b(?:office|opening|working|open|business) hours\b", "Hours: 8:00AM"),
+    # 31 Dec 2026, from the role-play test. What the IT office helps with:
+    (r"\bwi-?fi\b|\binternet\b", "Wi-Fi/Network Access"),
+    # The bachelor's score: only the master's pages were found for "What IELTS score do I need?".
+    (r"^(?!.*\b(?:master|mba|llm|mls|graduate|postgraduate|scholarship))"
+     r".*(?:\bielts\b|\btoefl\b|\benglish (?:score|proficiency|requirement|level))",
+     "direct admission to Collegiate programs"),
+    (r"^(?!.*\b(?:master|mba|llm|mls|graduate|postgraduate|scholarship|epp|preparatory))"
+     r"(?=.*(?:\bhow long\b|\bhow many years\b|\bduration\b))"
+     r".*\b(?:bachelor|degree|program|major|study|law|business|graduate)",
+     "may be four or five years in length"),
+]
+
+# "That's expensive, any way to pay less?" is refused if it is searched as it is, so
+# this question is searched and answered instead (31 Dec 2026).
+PAY_LESS_QUESTION = (
+    "What scholarships, student loans and sibling discounts does AUPP offer to make tuition more affordable?"
+)
+PAY_LESS = re.compile(
+    r"^(?!.*\b(?:than|parking|books?|application fee|master|mba|llm|mls)\b)"
+    r".*(?:\bpay less\b|\bcheaper\b|\b(?:can't|cant|cannot|can not|don't have (?:the|enough)) (?:afford|money)\b"
+    r"|\b(?:reduce|lower)\b.*\b(?:tuition|fees?|cost)\b|\btoo expensive\b|\bany discounts?\b)",
+    re.IGNORECASE,
+)
+
+# Questions about applying to AUPP: every scholarship page says "submit the
+# Admission Application Form", so they filled the top 5 for "How do I apply to
+# AUPP?" (30 Dec 2026). They are left out unless the question is about money or names one.
+APPLYING = re.compile(
+    r"^(?!.*\b(?:scholar\w*|loans?|financial|aid|fund\w*|techo|uyfc|amt|mptc|dsdp|rookaiyal|excellence)\b)"
+    r".*\b(?:apply|applying|application|admissions?|admitted|enrol\w*)\b",
+    re.IGNORECASE,
+)
+# The same in the FAQs: its scholarship section, and an answer that only says "visit the Scholarships page".
+SCHOLARSHIP_FAQS = ("FAQs > Scholarships", "FAQs > Application Process > How do I apply to AUPP?")
+SCHOLARSHIP_SITE = [source.url for source in SEED_SOURCES if "/aupp-scholarships/" in source.url]
+
+# The FAQs page gives $6,000 / $9,000 "per year" without saying that these are the
+# bachelor's prices, so they were added to the MBA's (30 Dec 2026).
+BACHELOR_PRICES = "$6,000 per year"
+ONLY_MASTERS = re.compile(r"^(?!.*\b(?:bachelor|undergraduate)).*\b(?:masters?|master's|mba|llm|mls|postgraduate)\b", re.IGNORECASE)
 
 # Short names the search doesn't understand, written out for the search only.
 SHORT_NAMES = {
@@ -101,7 +156,8 @@ def retrieve(question: str) -> list[RetrievedChunk]:
 
     General questions about faculties and majors aren't searched: they get fixed
     chunks of the current program pages (see services/programs.py). Nor are questions about
-    which scholarships are open: they get each scholarship's dates (see services/scholarships.py).
+    which scholarships are open: they get each scholarship's dates (see services/scholarships.py),
+    or about the next holidays: they get the academic calendars (see services/holidays.py).
     """
     settings = get_settings()
     collection = get_collection()
@@ -112,6 +168,10 @@ def retrieve(question: str) -> list[RetrievedChunk]:
         if chosen := program_chunks(collection, request):
             # Chosen, not searched for, so there is no distance: 0 passes the threshold.
             return [RetrievedChunk(text, 0.0, _to_source(metadata)) for text, metadata in chosen]
+
+    if is_holiday_question(question):
+        if chosen := _calendar_chunks(collection):
+            return chosen
 
     if is_open_question(question):
         if chosen := _scholarship_status_chunks(collection):
@@ -129,12 +189,28 @@ def retrieve(question: str) -> list[RetrievedChunk]:
         chunks = _to_chunks(collection.query(**query, where_document={"$or": labels}))
         if chunks:
             return chunks
+    applying = APPLYING.search(question)
+    if applying:
+        query["where"] = {"source_url": {"$nin": SCHOLARSHIP_SITE}}
     chunks = _to_chunks(collection.query(**query))
     if SCHOLARSHIP_LIST.search(question):
         found = {chunk.text for chunk in chunks}
         chunks += [chunk for chunk in _scholarship_chunks(collection, query) if chunk.text not in found]
         return chunks
-    return chunks + _surrounding_chunks(collection, question, chunks)
+    chunks += _surrounding_chunks(collection, question, chunks)
+    if applying:
+        chunks = [chunk for chunk in chunks if not (chunk.source.section_title or "").startswith(SCHOLARSHIP_FAQS)]
+    if ONLY_MASTERS.search(question):
+        chunks = [chunk for chunk in chunks if BACHELOR_PRICES not in chunk.text]
+    if chunks and asks_about_subject(question):
+        lists = [RetrievedChunk(degree_list_text(source), chunks[0].distance, source) for source in degree_lists()]
+        # Without the catalog's course list, which still has courses of closed degrees (architecture).
+        chunks = [chunk for chunk in chunks if "catalog" not in chunk.source.title.lower()] + lists
+    return chunks
+
+
+def asks_to_pay_less(question: str) -> bool:
+    return bool(PAY_LESS.search(question.replace("’", "'")))
 
 
 def with_full_names(question: str) -> str:
@@ -149,8 +225,10 @@ def _surrounding_chunks(collection, question: str, chunks: list[RetrievedChunk])
     added: list[RetrievedChunk] = []
     seen = {(chunk.source.url, chunk.text) for chunk in chunks}
 
-    def add(where: dict, distance: float, limit: int | None = None) -> None:
-        found = collection.get(where=where, include=["documents", "metadatas"])
+    def add(where: dict | None, distance: float, limit: int | None = None, phrase: str | None = None) -> None:
+        # Chroma doesn't accept an empty filter, so only the one that is used is passed.
+        chosen = {"where_document": {"$contains": phrase}} if phrase else {"where": where}
+        found = collection.get(**chosen, include=["documents", "metadatas"])
         rows = sorted(zip(found["documents"], found["metadatas"]), key=lambda row: row[1].get("chunk_index", 0))
         if limit is not None and len(rows) > limit:
             return
@@ -163,6 +241,9 @@ def _surrounding_chunks(collection, question: str, chunks: list[RetrievedChunk])
     for pattern, url in TOPIC_PAGES:
         if re.search(pattern, question, re.IGNORECASE):
             add({"source_url": url}, chunks[0].distance)
+    for pattern, phrase in TOPIC_TEXTS:
+        if re.search(pattern, question, re.IGNORECASE):
+            add(None, chunks[0].distance, phrase=phrase)
     pages = list(dict.fromkeys(chunk.source.url for chunk in chunks if chunk.source.document_type == "webpage"))
     for url in pages[:WHOLE_PAGES]:
         add({"source_url": url}, chunks[0].distance, limit=WHOLE_PAGE_MAX_CHUNKS)
@@ -193,6 +274,12 @@ def _scholarship_chunks(collection, query: dict) -> list[RetrievedChunk]:
             best.setdefault(chunk.source.url, chunk)  # closest first, so the first one is the best
     # Each scholarship's dates right after its description.
     return [group[url] for url in SCHOLARSHIP_PAGES for group in (best, periods) if url in group]
+
+
+def _calendar_chunks(collection) -> list[RetrievedChunk]:
+    """The academic calendar chunks that name a holiday (see services/holidays.py). No embedding."""
+    found = collection.get(where_document={"$contains": CLOSED}, include=["documents", "metadatas"])
+    return [RetrievedChunk(text, 0.0, _to_source(meta)) for text, meta in zip(found["documents"], found["metadatas"])]
 
 
 def _scholarship_status_chunks(collection) -> list[RetrievedChunk]:

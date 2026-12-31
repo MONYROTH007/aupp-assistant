@@ -7,5 +7,13 @@
     "directory": "./dist",
     // Every path (such as /admin or /about) opens the React app, so reloading works.
     "not_found_handling": "single-page-application"
+  },
+  // Shown in the Cloudflare dashboard. They cover Worker code only, and there is none:
+  // chat and API errors are in Render's logs.
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true },
+    "traces": { "enabled": true },
+    "issues": { "enabled": true }
   }
 }

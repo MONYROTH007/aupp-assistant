@@ -43,10 +43,6 @@
       "Academic Excellence"
     ],
     "should_refuse": false,
-    "required_keywords": [
-      "Academic Excellence",
-      "No closing date"
-    ],
     "forbidden_keywords": [
       "No scholarships are currently open"
     ]
@@ -541,5 +537,105 @@
     "question": "Which medicine should I take for a headache?",
     "expected_keywords": [],
     "should_refuse": true
+  },
+  {
+    "question": "How do I apply to AUPP?",
+    "expected_keywords": [
+      "English Placement Test"
+    ],
+    "should_refuse": false,
+    "required_keywords": [
+      "$35"
+    ],
+    "forbidden_keywords": [
+      "Rookaiyal"
+    ]
+  },
+  {
+    "question": "Can I apply if I got grade C in the national exam?",
+    "expected_keywords": [
+      "Yes"
+    ],
+    "should_refuse": false,
+    "forbidden_keywords": [
+      "Techo"
+    ]
+  },
+  {
+    "question": "How much is the MBA?",
+    "expected_keywords": [
+      "$900",
+      "900"
+    ],
+    "should_refuse": false,
+    "required_keywords": [
+      "1,200"
+    ],
+    "forbidden_keywords": [
+      "6,000 per year",
+      "9,000 per year"
+    ]
+  },
+  {
+    "question": "Is there a gym or sports?",
+    "expected_keywords": [
+      "basketball"
+    ],
+    "should_refuse": false,
+    "required_keywords": [
+      "football"
+    ]
+  },
+  {
+    "question": "What clubs can I join?",
+    "expected_keywords": [
+      "debate",
+      "photography"
+    ],
+    "should_refuse": false
+  },
+  {
+    "question": "When is the next holiday?",
+    "expected_keywords": [
+      "Next holidays"
+    ],
+    "should_refuse": false
+  },
+  {
+    "question": "Can I study computer science?",
+    "expected_keywords": [
+      "ITM"
+    ],
+    "should_refuse": false,
+    "forbidden_keywords": [
+      "do not include",
+      "does not include"
+    ]
+  },
+  {
+    "question": "Do you offer a PhD?",
+    "expected_keywords": [
+      "not include",
+      "not list",
+      "does not offer",
+      "doesn't"
+    ],
+    "should_refuse": false
+  },
+  {
+    "question": "How do I write a good CV?",
+    "expected_keywords": [
+      "CV"
+    ],
+    "should_refuse": false,
+    "general": true
+  },
+  {
+    "question": "What is machine learning?",
+    "expected_keywords": [
+      "data"
+    ],
+    "should_refuse": false,
+    "general": true
   }
 ]

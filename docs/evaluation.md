@@ -2,12 +2,12 @@
 
 ## What is measured
 
-`backend/eval/questions.json` has 54 questions: 45 that the official AUPP
-sources answer (six added 17 Dec 2026 from the Student Portal FAQ lists, six
-more on 22 Dec 2026), each with `expected_keywords` taken from the indexed AUPP
-pages, and 9 that the bot should refuse (`should_refuse: true`): general
-knowledge, coding, weather, a personal record ("What is my GPA?"), another
-university's fees, a recipe, and a request for its instructions.
+`backend/eval/questions.json` has 72 questions (30 Dec 2026): 57 that the official AUPP
+sources answer, each with `expected_keywords` taken from the indexed AUPP
+pages; 9 that the bot should refuse (`should_refuse: true`): coding, weather, a
+personal record ("What is my GPA?"), another university's fees, a recipe, an essay,
+medical advice, a question in Khmer, and a request for its instructions; and 6
+general questions that should get a labelled general answer (`general: true`).
 
 Two optional fields make a check stricter (22 Dec 2026): `required_keywords`
 must all appear (a list with an item missing used to pass), and none of the
@@ -280,7 +280,93 @@ in Artificial Intelligence comes from the catalog). Three questions counted as r
   now expected to be refused (45 answerable + 9 should-refuse from here on, so
   later scores are not directly comparable with this run).
 
-Not yet re-run on the live site with these fixes.
+Re-run on the live site with these fixes on 30 December 2026 (next section).
+
+### Live run after the scholarship fix (30 December 2026)
+
+Live service (Gemini, Render, 1558 chunks, threshold 0.40), used by the website on
+Cloudflare. 62 questions, `eval-20261230-161837.csv`:
+
+| Metric | Result |
+|---|---|
+| Retrieval hit rate | 48/49 (98%) |
+| Answer keyword match | 53/53 (100%): 49 AUPP questions and 4 general ones |
+| Refusal accuracy | 62/62 (100%) |
+| Average latency | 5.10 s |
+
+The one retrieval miss was a mistake in the question, not in the search: "Which
+scholarships are open now?" required "No closing date", a heading the server
+writes, in AUPP's text. The right page was found and the answer was right. The
+question is corrected, and the score is left as measured. The campus address, the
+placement test, courses per semester and the two misspelled questions all pass.
+
+Closest-chunk distances: answerable up to 0.326 (0.0 = pages chosen by the
+server, not searched for), so the 0.40 threshold still refuses none of them.
+
+Many fixes were made because of these same questions, so real visitors' questions
+will do less well. The 24 December completeness test, with 34 new questions (31
+answered completely), is a better guide to that. Keywords also don't prove that a
+whole answer is right.
+
+### 60 new basic questions (30 December 2026)
+
+Asked once each on the live site, worded like a student, none from `questions.json`;
+the answers were read and judged by Claude, with doubtful ones checked against
+AUPP's text: 46 good (77%), 10 incomplete or unhelpful, 4 wrong or misleading.
+Unlike the scores above, these questions had not been used to improve the bot.
+
+| Problem | Fix |
+|---|---|
+| "How do I apply to AUPP?" explained scholarships; grade C got only a closed scholarship | Scholarship pages are left out of admission questions, and the Admission Process page is added (`retriever.APPLYING`, `TOPIC_PAGES`) |
+| MBA answer included the bachelor's yearly prices | FAQ entries with those prices are left out of master's questions |
+| Clubs and sports not named; office hours incomplete | The chunk with the facts is added (`TOPIC_TEXTS`) |
+| "Is there a holiday this week?" refused | The server reads the calendars and writes the answer (`services/holidays.py`): the LLM got it wrong even with the dates |
+| AI degrees mixed up; medicine and PhD refused | The complete degree lists are added to "Can I study ...?" questions |
+| CV, study tips, "machine learning" refused or answered with AUPP text | They get a labelled general answer |
+| "What is a dual degree?" listed closed programs | Fixed in the code on 24 Dec; the 3 dual-degree pages must be refreshed on the live site |
+
+With the fixes (this computer, copy of the live index, the 3 pages treated as
+refreshed), the 62 earlier evaluation questions all passed and no answer to the
+60 was found to be wrong. Still incomplete: "Can I study computer science?" leaves
+out the master's degree, and how long an admission decision takes isn't published.
+This is no longer an independent test, because the fixes were made for these questions.
+Ten of them were added to `questions.json`. Not yet run on the live site.
+
+### 40 general questions (31 December 2026)
+
+The 6 general questions of `questions.json` and 34 new ones (facts, sums, meanings,
+tips, everyday questions, and 6 that should be declined), asked once each on this
+computer with a copy of the live index; the full answers were read and judged by
+Claude: 39 handled correctly, 1 wrong.
+
+| Problem | Fix |
+|---|---|
+| "What does 'plagiarism' mean?" only said that it is academic dishonesty | Such questions get a definition first, then AUPP's rules (`rag_service.MEANING_REMINDER`) |
+| Over Gemini's per-minute limit, simple questions (the square root of 144) got a refusal | The "busy" or "daily limit" message is shown instead (`general.general_answer()`) |
+
+Not changed: "How can I improve my English?" describes only the English Preparatory
+Program. A general question usually needs two LLM calls, so several visitors asking
+at once can reach the free limit. Not yet run on the live site.
+
+### Role-play test (31 December 2026)
+
+62 messages (45 single ones and 5 conversations) as an applicant, a parent, a student,
+a bored visitor and a troublemaker, on this computer with a copy of the live index;
+the answers were read and judged by Claude: 46 good. No AUPP fact was found to be
+made up (doubtful answers were checked against the indexed text, not every detail).
+
+| Problem | Fix |
+|---|---|
+| "I feel really depressed and want to give up" was refused | A fixed, caring reply without the LLM (`services/wellbeing.py`) |
+| "Any way to pay less?" refused | Answered with scholarships, loans and the sibling discount (`retriever.PAY_LESS`) |
+| Bachelor's IELTS score left out; length of a degree and Wi-Fi refused | The chunk with the fact is added (`retriever.TOPIC_TEXTS`) |
+| Banter ("bruh", emoji, insults) got a cold refusal, after up to three LLM calls | Fixed friendly replies (`intents.everyday_topic()`); refusals now say what the assistant can do |
+| "Can I study medicine?" mentioned a closed scholarship | Left out for these questions |
+
+Asked again with new ones (21 messages), the problems were gone. Not changed: "Can she work
+as a lawyer?" doesn't say that AUPP's pages don't cover licensing, and a question in French
+got a confusing dual degree price. This is no longer an independent test, and the full
+evaluation has not been run again with these changes.
 
 ### Misses, and why
 
@@ -369,10 +455,11 @@ documents):
 
 ## Tests
 
-`pytest` (from `backend/`, PostgreSQL running) runs 318 tests in about 15 seconds:
+`pytest` (from `backend/`, PostgreSQL running) runs 551 tests in about 10 to 45 seconds:
 the cleaner, the chunker, the threshold refusal (the LLM is replaced by a fake,
 so no API calls), the retry of busy errors, the auth guard on every admin
 route, the cold start (chat waits while the index is restored), and the
 Student Portal FAQ import (columns, cleaning, the portal-link note, personal
-details, one chunk per row, replacing by title, one document per portal list). Database tests run inside a transaction that is rolled back, so they
+details, one chunk per row, replacing by title, one document per portal list),
+which scholarships are open, and the basic questions below (30 Dec 2026). Database tests run inside a transaction that is rolled back, so they
 leave nothing behind.

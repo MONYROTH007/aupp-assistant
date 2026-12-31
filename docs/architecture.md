@@ -9,7 +9,7 @@ first, then let a language model write an answer from that text only.
 
 ```mermaid
 flowchart LR
-    V[Visitor's browser<br/>React app on Vercel] -- "POST /api/chat/stream (SSE)" --> API
+    V[Visitor's browser<br/>React app on Cloudflare] -- "POST /api/chat/stream (SSE)" --> API
     A[Admin's browser<br/>/admin] -- "JWT: documents, analytics" --> API
     subgraph Render free web service
       API[FastAPI] --> R[Retriever]
@@ -33,8 +33,10 @@ flowchart LR
 | API | `backend/app/main.py`, `routers/` | FastAPI routes; see `docs/api.md`. |
 | Ingestion | `services/scraper.py`, `pdf_processor.py`, `faq_processor.py`, `cleaner.py`, `chunker.py`, `ingestion.py` | Fetch or read uploads, clean, split into sections and chunks, embed, store. |
 | Retrieval | `services/embedder.py`, `vector_store.py`, `retriever.py` | Embed the question, find the 5 closest chunks in Chroma. |
+| Open scholarships | `services/scholarships.py` | Compares the application dates on the scholarship pages with today and writes the "which are open?" answer (no Gemini call). |
+| Holidays | `services/holidays.py` | Reads the campus holidays from the academic calendars and writes "this week" and "next holidays" (no Gemini call). |
 | Answering | `services/rag_service.py`, `llm.py` | Threshold check, prompt, call the LLM (streamed), detect refusals, save the turn. |
-| Database | `models.py`, `alembic/` | 8 tables; migrations 0001–0005. |
+| Database | `models.py`, `alembic/` | 8 tables; migrations 0001–0007. |
 
 ## Ingestion: from AUPP pages to searchable chunks
 
@@ -103,6 +105,12 @@ not re-embedded.
    development), and the 5 closest chunks are found by cosine distance.
    For "next/current semester" questions, only chunks labelled with the
    current or next semester are searched (worked out from today's date).
+   "Which scholarships are open now?" is not searched (30 Dec 2026): the server
+   takes each scholarship's dates from the index, compares them with today and
+   writes the list itself: open, no closing date, not open yet, dates unclear,
+   closed. Other questions about several scholarships go to the LLM with these
+   statuses already worked out. The dates come from the indexed pages, so the
+   scholarship pages must be refreshed when AUPP changes them.
 2. **Threshold refusal.** If even the closest chunk is further than
    `RETRIEVAL_MAX_DISTANCE`, the bot sends the fixed refusal text without
    calling the LLM.
@@ -172,4 +180,7 @@ admin accounts can log in.
 | 17 Dec 2026 | One chunk per FAQ row | Each answer is short and complete; splitting would separate it from its question. |
 | 17 Dec 2026 | Rows naming a person or a mobile number reject the upload; `FAQ_APPROVED_NAMES` for official contacts | Personal details shouldn't be republished by a public chatbot, but quietly editing AUPP's answers would change their meaning; the admin fixes the source instead. |
 | 17 Dec 2026 | FAQ answers cite the portal list, not the uploaded CSV | The CSV is an internal export (it contains portal file paths); visitors are pointed at the official list, with a note that it needs an AUPP login. |
+| 30 Dec 2026 | The server works out which scholarships are open and writes that list | Live, the LLM answered "No scholarships are currently open" although one has no closing date: comparing dates from many pages was unreliable. |
+| 30 Dec 2026 | Self-hosted design considered, not adopted (Ollama `gemma3:4b` + pgvector on a free 2-CPU server, behind Cloudflare) | It would keep questions on our own machine and remove Gemini's quota, but answers were estimated (not measured) to take minutes instead of seconds without a GPU, and one machine would need maintaining. Worth another look if AUPP provides a GPU server. |
+| 30 Dec 2026 | Website moved from Vercel to Cloudflare Workers (static files only) | My choice of host; still free. It only serves the built React app, so the API, database and answers are unchanged. |
 | 15 Dec 2026 | pdfplumber pages closed after reading | The 11 MB handbook took the process from about 130 MB to 345 MB and crashed Render's 512 MB server once; with each page freed the peak is 197 MB. |
